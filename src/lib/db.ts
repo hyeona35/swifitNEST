@@ -1,0 +1,698 @@
+import fs from "node:fs";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { extractNamumarkMetadata, renderNamumark } from "./namumark";
+import type { NamumarkResult } from "./namumark";
+import { SEED_DOCUMENTS } from "./seed";
+import { normalizeTitle, parseNamespace } from "./wiki-utils";
+
+export interface WikiDocument {
+  id: number;
+  title: string;
+  namespace: string;
+  content: string;
+  revision: number;
+  is_deleted: number;
+  redirect_target: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WikiRevision {
+  id: number;
+  document_title: string;
+  revision: number;
+  content: string;
+  summary: string;
+  author: string;
+  byte_diff: number;
+  byte_length: number;
+  action: "create" | "edit" | "revert" | "delete" | "restore";
+  created_at: string;
+}
+
+export interface WikiDiscussion {
+  id: number;
+  document_title: string;
+  topic: string;
+  status: "open" | "closed";
+  author: string;
+  comment_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WikiDiscussionComment {
+  id: number;
+  discussion_id: number;
+  comment_number: number;
+  author: string;
+  content: string;
+  created_at: string;
+}
+
+export interface SearchHit {
+  title: string;
+  namespace: string;
+  snippet: string;
+  updated_at: string;
+  matchType: "title" | "content";
+}
+
+function toPlain<T>(row: unknown): T {
+  return { ...(row as Record<string, unknown>) } as T;
+}
+
+function toPlainList<T>(rows: unknown[]): T[] {
+  return rows.map((r) => toPlain<T>(r));
+}
+
+const globalForDb = globalThis as unknown as {
+  __swifitnestDb?: DatabaseSync;
+};
+
+function getDbPath(): string {
+  if (process.env.WIKI_DB_PATH) return process.env.WIKI_DB_PATH;
+  return path.join(process.cwd(), "data", "wiki.db");
+}
+
+function initSchema(db: DatabaseSync) {
+  db.exec(`
+    PRAGMA journal_mode = WAL;
+    PRAGMA foreign_keys = ON;
+
+    CREATE TABLE IF NOT EXISTS documents (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      title TEXT NOT NULL UNIQUE,
+      namespace TEXT NOT NULL DEFAULT '문서',
+      content TEXT NOT NULL DEFAULT '',
+      revision INTEGER NOT NULL DEFAULT 1,
+      is_deleted INTEGER NOT NULL DEFAULT 0,
+      redirect_target TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_documents_namespace ON documents(namespace);
+    CREATE INDEX IF NOT EXISTS idx_documents_updated_at ON documents(updated_at DESC);
+
+    CREATE TABLE IF NOT EXISTS revisions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      document_title TEXT NOT NULL,
+      revision INTEGER NOT NULL,
+      content TEXT NOT NULL,
+      summary TEXT NOT NULL DEFAULT '',
+      author TEXT NOT NULL DEFAULT '익명',
+      byte_diff INTEGER NOT NULL DEFAULT 0,
+      byte_length INTEGER NOT NULL DEFAULT 0,
+      action TEXT NOT NULL DEFAULT 'edit',
+      created_at TEXT NOT NULL,
+      UNIQUE(document_title, revision)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_revisions_doc ON revisions(document_title, revision DESC);
+    CREATE INDEX IF NOT EXISTS idx_revisions_created ON revisions(created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS document_links (
+      source_title TEXT NOT NULL,
+      target_title TEXT NOT NULL,
+      PRIMARY KEY (source_title, target_title)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_links_target ON document_links(target_title);
+
+    CREATE TABLE IF NOT EXISTS document_categories (
+      document_title TEXT NOT NULL,
+      category_name TEXT NOT NULL,
+      PRIMARY KEY (document_title, category_name)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_categories_name ON document_categories(category_name);
+
+    CREATE TABLE IF NOT EXISTS discussions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      document_title TEXT NOT NULL,
+      topic TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'open',
+      author TEXT NOT NULL DEFAULT '익명',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_discussions_doc ON discussions(document_title, updated_at DESC);
+
+    CREATE TABLE IF NOT EXISTS discussion_comments (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      discussion_id INTEGER NOT NULL,
+      comment_number INTEGER NOT NULL,
+      author TEXT NOT NULL DEFAULT '익명',
+      content TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (discussion_id) REFERENCES discussions(id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_comments_disc ON discussion_comments(discussion_id, comment_number ASC);
+  `);
+}
+
+function seedIfEmpty(db: DatabaseSync) {
+  const countRow = db.prepare("SELECT COUNT(*) as cnt FROM documents").get() as { cnt: number };
+  if (countRow.cnt > 0) return;
+
+  for (const doc of SEED_DOCUMENTS) {
+    saveDocumentInternal(db, {
+      title: doc.title,
+      content: doc.content,
+      summary: doc.summary,
+      author: doc.author,
+    });
+  }
+
+  // Seed one initial discussion thread on 대문
+  const now = new Date().toISOString();
+  const res = db
+    .prepare(
+      "INSERT INTO discussions (document_title, topic, status, author, created_at, updated_at) VALUES (?, ?, 'open', ?, ?, ?)",
+    )
+    .run("대문", "swifitNEST Next.js 리빌드 오픈 안내 및 피드백 스레드", "RaonCity", now, now);
+
+  const discussionId = Number(res.lastInsertRowid);
+  db.prepare(
+    "INSERT INTO discussion_comments (discussion_id, comment_number, author, content, created_at) VALUES (?, 1, ?, ?, ?)",
+  ).run(
+    discussionId,
+    "RaonCity",
+    "기존 Svelte 프로토타입에서 Next.js App Router + 자체 나무마크 엔진으로 리빌드되었습니다! 필요한 문법이나 기능 제안이 있다면 이곳에 자유롭게 남겨주세요.",
+    now,
+  );
+}
+
+export function getDb(): DatabaseSync {
+  if (!globalForDb.__swifitnestDb) {
+    const dbPath = getDbPath();
+    if (dbPath !== ":memory:") {
+      fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+    }
+    const db = new DatabaseSync(dbPath);
+    initSchema(db);
+    seedIfEmpty(db);
+    globalForDb.__swifitnestDb = db;
+  }
+  return globalForDb.__swifitnestDb;
+}
+
+function updateDocumentIndexes(db: DatabaseSync, title: string, content: string, isDeleted: boolean): string | null {
+  db.prepare("DELETE FROM document_links WHERE source_title = ?").run(title);
+  db.prepare("DELETE FROM document_categories WHERE document_title = ?").run(title);
+
+  if (isDeleted) return null;
+
+  const meta = extractNamumarkMetadata(content, title);
+
+  const insertLink = db.prepare(
+    "INSERT OR IGNORE INTO document_links (source_title, target_title) VALUES (?, ?)",
+  );
+  for (const target of meta.links) {
+    if (target && target !== title) {
+      insertLink.run(title, target);
+    }
+  }
+
+  const insertCat = db.prepare(
+    "INSERT OR IGNORE INTO document_categories (document_title, category_name) VALUES (?, ?)",
+  );
+  for (const cat of meta.categories) {
+    if (cat) {
+      insertCat.run(title, cat);
+    }
+  }
+
+  return meta.redirect;
+}
+
+export interface SaveDocumentInput {
+  title: string;
+  content: string;
+  summary?: string;
+  author?: string;
+  baseRevision?: number | null;
+  actionOverride?: "create" | "edit" | "revert" | "restore";
+}
+
+function saveDocumentInternal(db: DatabaseSync, input: SaveDocumentInput): WikiDocument {
+  const title = normalizeTitle(input.title);
+  if (!title) {
+    throw new Error("문서 제목을 입력해 주세요.");
+  }
+
+  const { namespace } = parseNamespace(title);
+  const content = input.content.replace(/\r\n/g, "\n");
+  const summary = (input.summary || "").trim();
+  const author = (input.author || "익명").trim() || "익명";
+  const now = new Date().toISOString();
+  const newByteLen = Buffer.byteLength(content, "utf8");
+
+  const existingRow = db.prepare("SELECT * FROM documents WHERE title = ?").get(title);
+  const existing = existingRow ? toPlain<WikiDocument>(existingRow) : null;
+
+  if (
+    existing &&
+    input.baseRevision !== undefined &&
+    input.baseRevision !== null &&
+    existing.revision !== input.baseRevision
+  ) {
+    throw new Error(
+      `편집 충돌이 발생했습니다. (현재 r${existing.revision}, 편집 기준 r${input.baseRevision}) 새로고침 후 다시 시도해 주세요.`,
+    );
+  }
+
+  db.exec("BEGIN");
+  try {
+    let nextRev = 1;
+    let byteDiff = newByteLen;
+    let action: WikiRevision["action"] = "create";
+
+    if (!existing) {
+      const redirectTarget = updateDocumentIndexes(db, title, content, false);
+      db.prepare(
+        `INSERT INTO documents (title, namespace, content, revision, is_deleted, redirect_target, created_at, updated_at)
+         VALUES (?, ?, ?, 1, 0, ?, ?, ?)`,
+      ).run(title, namespace, content, redirectTarget, now, now);
+    } else {
+      nextRev = existing.revision + 1;
+      const prevByteLen = existing.is_deleted ? 0 : Buffer.byteLength(existing.content, "utf8");
+      byteDiff = newByteLen - prevByteLen;
+      action = input.actionOverride ?? (existing.is_deleted ? "restore" : "edit");
+
+      const redirectTarget = updateDocumentIndexes(db, title, content, false);
+      db.prepare(
+        `UPDATE documents
+         SET namespace = ?, content = ?, revision = ?, is_deleted = 0, redirect_target = ?, updated_at = ?
+         WHERE title = ?`,
+      ).run(namespace, content, nextRev, redirectTarget, now, title);
+    }
+
+    db.prepare(
+      `INSERT INTO revisions (document_title, revision, content, summary, author, byte_diff, byte_length, action, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(title, nextRev, content, summary, author, byteDiff, newByteLen, action, now);
+
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+
+  const saved = db.prepare("SELECT * FROM documents WHERE title = ?").get(title);
+  return toPlain<WikiDocument>(saved);
+}
+
+export function saveDocument(input: SaveDocumentInput): WikiDocument {
+  return saveDocumentInternal(getDb(), input);
+}
+
+export function deleteDocument(titleRaw: string, author = "익명", summary = "문서 삭제"): WikiDocument | null {
+  const db = getDb();
+  const title = normalizeTitle(titleRaw);
+  const existingRow = db.prepare("SELECT * FROM documents WHERE title = ?").get(title);
+  if (!existingRow) return null;
+  const existing = toPlain<WikiDocument>(existingRow);
+  if (existing.is_deleted) return existing;
+
+  const now = new Date().toISOString();
+  const nextRev = existing.revision + 1;
+  const prevByteLen = Buffer.byteLength(existing.content, "utf8");
+
+  db.exec("BEGIN");
+  try {
+    updateDocumentIndexes(db, title, "", true);
+    db.prepare(
+      `UPDATE documents
+       SET content = '', revision = ?, is_deleted = 1, redirect_target = NULL, updated_at = ?
+       WHERE title = ?`,
+    ).run(nextRev, now, title);
+
+    db.prepare(
+      `INSERT INTO revisions (document_title, revision, content, summary, author, byte_diff, byte_length, action, created_at)
+       VALUES (?, ?, '', ?, ?, ?, 0, 'delete', ?)`,
+    ).run(title, nextRev, summary.trim() || "문서 삭제", author.trim() || "익명", -prevByteLen, now);
+
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+
+  const updated = db.prepare("SELECT * FROM documents WHERE title = ?").get(title);
+  return toPlain<WikiDocument>(updated);
+}
+
+export function revertDocument(titleRaw: string, targetRevision: number, author = "익명", summary?: string): WikiDocument {
+  const db = getDb();
+  const title = normalizeTitle(titleRaw);
+  const revRow = db
+    .prepare("SELECT * FROM revisions WHERE document_title = ? AND revision = ?")
+    .get(title, targetRevision);
+  if (!revRow) {
+    throw new Error(`r${targetRevision} 판본을 찾을 수 없습니다.`);
+  }
+  const rev = toPlain<WikiRevision>(revRow);
+  return saveDocumentInternal(db, {
+    title,
+    content: rev.content,
+    summary: summary?.trim() || `r${targetRevision} 판본으로 되돌림`,
+    author,
+    actionOverride: "revert",
+  });
+}
+
+export function getDocument(titleRaw: string): WikiDocument | null {
+  const db = getDb();
+  const title = normalizeTitle(titleRaw);
+  const row = db.prepare("SELECT * FROM documents WHERE title = ? AND is_deleted = 0").get(title);
+  return row ? toPlain<WikiDocument>(row) : null;
+}
+
+export function getDocumentIncludingDeleted(titleRaw: string): WikiDocument | null {
+  const db = getDb();
+  const title = normalizeTitle(titleRaw);
+  const row = db.prepare("SELECT * FROM documents WHERE title = ?").get(title);
+  return row ? toPlain<WikiDocument>(row) : null;
+}
+
+export function getRevision(titleRaw: string, revision: number): WikiRevision | null {
+  const db = getDb();
+  const title = normalizeTitle(titleRaw);
+  const row = db
+    .prepare("SELECT * FROM revisions WHERE document_title = ? AND revision = ?")
+    .get(title, revision);
+  return row ? toPlain<WikiRevision>(row) : null;
+}
+
+export function getRevisions(titleRaw: string, limit = 50): WikiRevision[] {
+  const db = getDb();
+  const title = normalizeTitle(titleRaw);
+  const rows = db
+    .prepare("SELECT * FROM revisions WHERE document_title = ? ORDER BY revision DESC LIMIT ?")
+    .all(title, limit);
+  return toPlainList<WikiRevision>(rows);
+}
+
+export function getRecentChanges(limit = 30): WikiRevision[] {
+  const db = getDb();
+  const rows = db
+    .prepare("SELECT * FROM revisions ORDER BY id DESC LIMIT ?")
+    .all(limit);
+  return toPlainList<WikiRevision>(rows);
+}
+
+export function getBacklinks(targetTitleRaw: string): { title: string; namespace: string }[] {
+  const db = getDb();
+  const targetTitle = normalizeTitle(targetTitleRaw);
+  const rows = db
+    .prepare(
+      `SELECT d.title, d.namespace
+       FROM document_links l
+       JOIN documents d ON d.title = l.source_title
+       WHERE l.target_title = ? AND d.is_deleted = 0
+       ORDER BY d.title ASC`,
+    )
+    .all(targetTitle);
+  return toPlainList<{ title: string; namespace: string }>(rows);
+}
+
+export function getCategoryMembers(categoryNameRaw: string): { title: string; namespace: string }[] {
+  const db = getDb();
+  const categoryName = normalizeTitle(categoryNameRaw.replace(/^분류:/, ""));
+  const rows = db
+    .prepare(
+      `SELECT d.title, d.namespace
+       FROM document_categories c
+       JOIN documents d ON d.title = c.document_title
+       WHERE c.category_name = ? AND d.is_deleted = 0
+       ORDER BY d.title ASC`,
+    )
+    .all(categoryName);
+  return toPlainList<{ title: string; namespace: string }>(rows);
+}
+
+export function getAllCategories(): { name: string; count: number }[] {
+  const db = getDb();
+  const rows = db
+    .prepare(
+      `SELECT c.category_name as name, COUNT(*) as count
+       FROM document_categories c
+       JOIN documents d ON d.title = c.document_title
+       WHERE d.is_deleted = 0
+       GROUP BY c.category_name
+       ORDER BY count DESC, c.category_name ASC`,
+    )
+    .all();
+  return toPlainList<{ name: string; count: number }>(rows);
+}
+
+export function getAllDocuments(namespace?: string): Pick<WikiDocument, "title" | "namespace" | "revision" | "updated_at">[] {
+  const db = getDb();
+  if (namespace && namespace !== "전체") {
+    const rows = db
+      .prepare(
+        "SELECT title, namespace, revision, updated_at FROM documents WHERE is_deleted = 0 AND namespace = ? ORDER BY title ASC",
+      )
+      .all(namespace);
+    return toPlainList(rows);
+  }
+  const rows = db
+    .prepare("SELECT title, namespace, revision, updated_at FROM documents WHERE is_deleted = 0 ORDER BY title ASC")
+    .all();
+  return toPlainList(rows);
+}
+
+export function getDocumentCount(): number {
+  const db = getDb();
+  const row = db.prepare("SELECT COUNT(*) as cnt FROM documents WHERE is_deleted = 0").get() as { cnt: number };
+  return row.cnt;
+}
+
+export function getRandomDocumentTitle(): string {
+  const db = getDb();
+  const row = db
+    .prepare("SELECT title FROM documents WHERE is_deleted = 0 AND redirect_target IS NULL ORDER BY RANDOM() LIMIT 1")
+    .get() as { title: string } | undefined;
+  return row?.title || "대문";
+}
+
+export function getAllExistingTitleSet(): Set<string> {
+  const db = getDb();
+  const rows = db.prepare("SELECT title FROM documents WHERE is_deleted = 0").all() as { title: string }[];
+  return new Set(rows.map((r) => r.title));
+}
+
+function buildSnippet(content: string, query: string): string {
+  const clean = content
+    .replace(/\[\[분류:[^\]]+\]\]/g, "")
+    .replace(/\{\{\{#![^\n]+\n?/g, "")
+    .replace(/\{\{\{|\}\}\}/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  const lower = clean.toLowerCase();
+  const idx = lower.indexOf(query.toLowerCase());
+  if (idx === -1) {
+    return clean.slice(0, 140) + (clean.length > 140 ? "…" : "");
+  }
+  const start = Math.max(0, idx - 50);
+  const end = Math.min(clean.length, idx + query.length + 90);
+  return `${start > 0 ? "…" : ""}${clean.slice(start, end)}${end < clean.length ? "…" : ""}`;
+}
+
+export function searchDocuments(queryRaw: string, limit = 30): SearchHit[] {
+  const db = getDb();
+  const query = queryRaw.trim();
+  if (!query) return [];
+  const like = `%${query}%`;
+
+  const rows = db
+    .prepare(
+      `SELECT title, namespace, content, updated_at,
+        CASE WHEN LOWER(title) = LOWER(?) THEN 0
+             WHEN LOWER(title) LIKE LOWER(?) THEN 1
+             ELSE 2 END as rank
+       FROM documents
+       WHERE is_deleted = 0 AND (title LIKE ? OR content LIKE ?)
+       ORDER BY rank ASC, updated_at DESC
+       LIMIT ?`,
+    )
+    .all(query, like, like, like, limit) as {
+    title: string;
+    namespace: string;
+    content: string;
+    updated_at: string;
+    rank: number;
+  }[];
+
+  return rows.map((r) => ({
+    title: r.title,
+    namespace: r.namespace,
+    snippet: buildSnippet(r.content, query),
+    updated_at: r.updated_at,
+    matchType: r.rank < 2 ? "title" : "content",
+  }));
+}
+
+export function getDiscussions(documentTitle?: string, limit = 50): WikiDiscussion[] {
+  const db = getDb();
+  if (documentTitle) {
+    const title = normalizeTitle(documentTitle);
+    const rows = db
+      .prepare(
+        `SELECT d.*, (SELECT COUNT(*) FROM discussion_comments c WHERE c.discussion_id = d.id) as comment_count
+         FROM discussions d
+         WHERE d.document_title = ?
+         ORDER BY CASE WHEN d.status = 'open' THEN 0 ELSE 1 END, d.updated_at DESC
+         LIMIT ?`,
+      )
+      .all(title, limit);
+    return toPlainList<WikiDiscussion>(rows);
+  }
+  const rows = db
+    .prepare(
+      `SELECT d.*, (SELECT COUNT(*) FROM discussion_comments c WHERE c.discussion_id = d.id) as comment_count
+       FROM discussions d
+       ORDER BY d.updated_at DESC
+       LIMIT ?`,
+    )
+    .all(limit);
+  return toPlainList<WikiDiscussion>(rows);
+}
+
+export function getDiscussionWithComments(id: number): {
+  discussion: WikiDiscussion;
+  comments: WikiDiscussionComment[];
+} | null {
+  const db = getDb();
+  const discRow = db
+    .prepare(
+      `SELECT d.*, (SELECT COUNT(*) FROM discussion_comments c WHERE c.discussion_id = d.id) as comment_count
+       FROM discussions d WHERE d.id = ?`,
+    )
+    .get(id);
+  if (!discRow) return null;
+
+  const commentRows = db
+    .prepare("SELECT * FROM discussion_comments WHERE discussion_id = ? ORDER BY comment_number ASC")
+    .all(id);
+
+  return {
+    discussion: toPlain<WikiDiscussion>(discRow),
+    comments: toPlainList<WikiDiscussionComment>(commentRows),
+  };
+}
+
+export function createDiscussion(input: {
+  documentTitle: string;
+  topic: string;
+  author?: string;
+  content: string;
+}): WikiDiscussion {
+  const db = getDb();
+  const title = normalizeTitle(input.documentTitle);
+  const topic = input.topic.trim();
+  const content = input.content.trim();
+  const author = (input.author || "익명").trim() || "익명";
+
+  if (!title || !topic || !content) {
+    throw new Error("토론 주제와 첫 의견을 모두 입력해 주세요.");
+  }
+
+  const now = new Date().toISOString();
+  db.exec("BEGIN");
+  let discId = 0;
+  try {
+    const res = db
+      .prepare(
+        "INSERT INTO discussions (document_title, topic, status, author, created_at, updated_at) VALUES (?, ?, 'open', ?, ?, ?)",
+      )
+      .run(title, topic, author, now, now);
+    discId = Number(res.lastInsertRowid);
+
+    db.prepare(
+      "INSERT INTO discussion_comments (discussion_id, comment_number, author, content, created_at) VALUES (?, 1, ?, ?, ?)",
+    ).run(discId, author, content, now);
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+
+  return getDiscussionWithComments(discId)!.discussion;
+}
+
+export function addDiscussionComment(input: {
+  discussionId: number;
+  author?: string;
+  content: string;
+}): WikiDiscussionComment {
+  const db = getDb();
+  const disc = db.prepare("SELECT * FROM discussions WHERE id = ?").get(input.discussionId) as
+    | { id: number; status: string }
+    | undefined;
+  if (!disc) throw new Error("토론 스레드를 찾을 수 없습니다.");
+  if (disc.status !== "open") throw new Error("종결된 토론에는 댓글을 작성할 수 없습니다.");
+
+  const content = input.content.trim();
+  if (!content) throw new Error("의견 내용을 입력해 주세요.");
+  const author = (input.author || "익명").trim() || "익명";
+  const now = new Date().toISOString();
+
+  const maxRow = db
+    .prepare("SELECT COALESCE(MAX(comment_number), 0) as maxNum FROM discussion_comments WHERE discussion_id = ?")
+    .get(input.discussionId) as { maxNum: number };
+  const nextNum = maxRow.maxNum + 1;
+
+  db.exec("BEGIN");
+  let commentId = 0;
+  try {
+    const res = db
+      .prepare(
+        "INSERT INTO discussion_comments (discussion_id, comment_number, author, content, created_at) VALUES (?, ?, ?, ?, ?)",
+      )
+      .run(input.discussionId, nextNum, author, content, now);
+    commentId = Number(res.lastInsertRowid);
+
+    db.prepare("UPDATE discussions SET updated_at = ? WHERE id = ?").run(now, input.discussionId);
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+
+  const row = db.prepare("SELECT * FROM discussion_comments WHERE id = ?").get(commentId);
+  return toPlain<WikiDiscussionComment>(row);
+}
+
+export function updateDiscussionStatus(discussionId: number, status: "open" | "closed"): WikiDiscussion | null {
+  const db = getDb();
+  const now = new Date().toISOString();
+  db.prepare("UPDATE discussions SET status = ?, updated_at = ? WHERE id = ?").run(status, now, discussionId);
+  return getDiscussionWithComments(discussionId)?.discussion ?? null;
+}
+
+export function renderWikiDocument(
+  title: string,
+  content: string,
+  opts: { showSectionEdit?: boolean } = {},
+): NamumarkResult {
+  const existingTitles = getAllExistingTitleSet();
+  const pageCount = existingTitles.size;
+
+  return renderNamumark(content, {
+    documentTitle: title,
+    existingTitles,
+    pageCount,
+    showSectionEdit: opts.showSectionEdit ?? true,
+    resolveInclude: (incTitle) => {
+      const doc = getDocument(incTitle);
+      return doc ? doc.content : null;
+    },
+  });
+}

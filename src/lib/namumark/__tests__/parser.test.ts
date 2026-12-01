@@ -1,0 +1,139 @@
+import { describe, expect, it } from "vitest";
+import { extractSection, renderNamumark, replaceSection } from "../index";
+
+describe("Namumark Parser", () => {
+  it("renders inline formatting accurately and safely escapes XSS", () => {
+    const res = renderNamumark(
+      "'''bold''' ''italic'' '''''both''''' ~~strike~~ --strike2-- __under__ ^^sup^^ ,,sub,, <script>alert(1)</script>",
+    );
+    expect(res.html).toContain("<strong>bold</strong>");
+    expect(res.html).toContain("<em>italic</em>");
+    expect(res.html).toContain("<strong><em>both</em></strong>");
+    expect(res.html).toContain('<del class="nm-del">strike</del>');
+    expect(res.html).toContain('<del class="nm-del">strike2</del>');
+    expect(res.html).toContain('<u class="nm-u">under</u>');
+    expect(res.html).toContain('<sup class="nm-sup">sup</sup>');
+    expect(res.html).toContain('<sub class="nm-sub">sub</sub>');
+    expect(res.html).not.toContain("<script>");
+    expect(res.html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+  });
+
+  it("renders dual light/dark colors and font size scaling", () => {
+    const res = renderNamumark("{{{+2 크게}}} {{{#000000,#ffffff 자동색상}}} {{{리터럴 '''미적용'''}}}");
+    expect(res.html).toContain("font-size: 1.32em");
+    expect(res.html).toContain("nm-dual-color");
+    expect(res.html).toContain("--nm-c-light: #000000; --nm-c-dark: #ffffff");
+    expect(res.html).toContain('<code class="nm-inline-code">리터럴 &#39;&#39;&#39;미적용&#39;&#39;&#39;</code>');
+  });
+
+  it("handles headings, folded headings, hierarchical numbering, and TOC", () => {
+    const src = `[목차]
+== 첫째 ==
+내용1
+=== 하위 ===
+내용1-1
+==# 접힌 문단 #==
+숨김내용`;
+    const res = renderNamumark(src, { documentTitle: "테스트" });
+    expect(res.headings).toHaveLength(3);
+    expect(res.headings[0].number).toBe("1");
+    expect(res.headings[1].number).toBe("1.1");
+    expect(res.headings[2].number).toBe("2");
+    expect(res.headings[2].folded).toBe(true);
+    expect(res.html).toContain('id="toc"');
+    expect(res.html).toContain("is-collapsed");
+    expect(res.html).toContain("?section=1");
+  });
+
+  it("extracts categories, links, red links, relative links, and external links", () => {
+    const res = renderNamumark(
+      "[[분류:테스트]] [[존재함]] [[없음]] [[/하위]] [[https://example.com|예시]] [[javascript:alert(1)|차단]]",
+      {
+        documentTitle: "부모",
+        existingTitles: new Set(["존재함", "부모/하위"]),
+      },
+    );
+    expect(res.categories).toEqual(["테스트"]);
+    expect(res.links).toContain("존재함");
+    expect(res.links).toContain("없음");
+    expect(res.links).toContain("부모/하위");
+    expect(res.html).toContain('class="wiki-link" href="/w/%EC%A1%B4%EC%9E%AC%ED%95%A8"');
+    expect(res.html).toContain('class="wiki-link wiki-link-missing" href="/w/%EC%97%86%EC%9D%8C"');
+    expect(res.html).toContain('class="wiki-link-external" href="https://example.com"');
+    expect(res.html).not.toContain("javascript:alert");
+  });
+
+  it("renders numbered and reusable named footnotes", () => {
+    const res = renderNamumark("본문[* 첫 각주] 그리고[*별명 이름 각주] 재사용[*별명]");
+    expect(res.footnotes).toHaveLength(2);
+    expect(res.footnotes[0].label).toBe("1");
+    expect(res.footnotes[1].label).toBe("별명");
+    expect(res.footnotes[1].refCount).toBe(2);
+    expect(res.html).toContain('id="fn-1"');
+    expect(res.html).toContain('id="fn-2"');
+  });
+
+  it("renders Namumark tables with colspan, rowspan, alignment, and colors", () => {
+    const src = `|표 제목|
+||<tablewidth=100%><-2><:><#00897b,#134e4a> 헤더 ||
+||<|2> 왼쪽 || 오른쪽1 ||
+|| 오른쪽2 ||`;
+    const res = renderNamumark(src);
+    expect(res.html).toContain('<caption class="nm-table-caption">표 제목</caption>');
+    expect(res.html).toContain('colspan="2"');
+    expect(res.html).toContain('rowspan="2"');
+    expect(res.html).toContain("text-align: center");
+    expect(res.html).toContain("nm-dual-bg");
+  });
+
+  it("handles folding blocks, syntax blocks, wiki blocks, and safe CSS filtering", () => {
+    const src = `{{{#!folding 자세히 보기
+접힌 내용 '''강조'''
+}}}
+{{{#!wiki style="color: red; background: url(javascript:evil); padding: 8px;"
+안전한 블록
+}}}
+{{{#!syntax ts
+const x = 1 < 2;
+}}}`;
+    const res = renderNamumark(src);
+    expect(res.html).toContain('<details class="nm-folding">');
+    expect(res.html).toContain("<strong>강조</strong>");
+    expect(res.html).toContain("color: red; padding: 8px");
+    expect(res.html).not.toContain("javascript:evil");
+    expect(res.html).toContain("const x = 1 &lt; 2;");
+  });
+
+  it("supports [include(...)] transclusion with parameter substitution and cycle guard", () => {
+    const templates: Record<string, string> = {
+      "틀:인사": "안녕, '''@이름=방문자@'''!",
+      "틀:순환": "[include(틀:순환)]",
+    };
+    const res = renderNamumark("[include(틀:인사, 이름=스위프트)] [include(틀:순환)]", {
+      resolveInclude: (t) => templates[t] ?? null,
+    });
+    expect(res.html).toContain("안녕, <strong>스위프트</strong>!");
+    expect(res.html).toContain("순환 또는 중첩 제한");
+  });
+
+  it("detects #redirect and #넘겨주기 directives", () => {
+    const r1 = renderNamumark("#redirect 대문");
+    expect(r1.redirect).toBe("대문");
+    const r2 = renderNamumark("#넘겨주기 swifitNEST");
+    expect(r2.redirect).toBe("swifitNEST");
+  });
+
+  it("extracts and replaces sections accurately", () => {
+    const doc = `머리글
+== 문단1 ==
+내용1
+=== 문단1-1 ===
+하위내용
+== 문단2 ==
+내용2`;
+    expect(extractSection(doc, 1)).toBe("== 문단1 ==\n내용1\n=== 문단1-1 ===\n하위내용");
+    expect(extractSection(doc, 2)).toBe("=== 문단1-1 ===\n하위내용");
+    const updated = replaceSection(doc, 2, "=== 문단1-1 ===\n수정됨");
+    expect(updated).toContain("=== 문단1-1 ===\n수정됨\n== 문단2 ==");
+  });
+});

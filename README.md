@@ -1,38 +1,46 @@
-# create-svelte
+# swifitNEST (WikiON) — Next.js 기반 나무마크 지원 위키엔진
 
-Everything you need to build a Svelte project, powered by [`create-svelte`](https://github.com/sveltejs/kit/tree/main/packages/create-svelte).
+기존 Svelte 프로토타입에서 **Next.js (App Router) + TypeScript + SQLite + 자체 나무마크(Namumark) 파서**로 전면 리빌드된 풀스택 위키엔진입니다.
 
-## Creating a project
+## 주요 기능
 
-If you're seeing this, you've probably already done this step. Congrats!
+- **자체 나무마크(Namumark) 파서 & 렌더러** (`src/lib/namumark/`)
+  - 문단(`= ~ ======`), 기본 접힘 문단(`==# 제목 #==`), 자동 번호 부여, 클릭 접기/펼치기, `[편집]` 문단 부분 편집
+  - `[목차]` / `[tableofcontents]` 자동 생성
+  - 텍스트 서식(`'''굵게'''`, `''기울임''`, `~~취소선~~`, `--취소선--`, `__밑줄__`, `^^위첨자^^`, `,,아래첨자,,`, `{{{+1~+5}}}`, `{{{-1~-5}}}`, `{{{#색상}}}`, 라이트/다크 이중 색상 `{{{#light,#dark}}}`)
+  - 내부/상대/외부 링크, 레드링크(미작성 문서) 자동 판별, `[[분류:...]]` 자동 추출 및 초성별 분류 페이지 인덱싱
+  - 각주(`[* 내용]`, `[*이름 내용]`, `[*이름]` 재사용) 및 클릭 팝오버 미리보기
+  - 표(`||...||`, 가로/세로 셀 병합, 정렬, 셀/행/열/표 배경색 및 다크모드 색상, 캡션)
+  - 블록 문법(`{{{#!folding}}}`, `{{{#!wiki style="..."}}}`, `{{{#!syntax lang}}}`, 인용문 `>`, 중첩 목록)
+  - 매크로(`[date]`, `[datetime]`, `[age(...)]`, `[dday(...)]`, `[ruby(...)]`, `[pagecount]`, `[youtube(...)]`, `[include(틀:..., key=val)]` 틀 삽입)
+  - 넘겨주기(`#redirect` / `#넘겨주기`) 및 `?noredirect=1` 지원
+  - XSS 방어(HTML 이스케이프, 허용 CSS 화이트리스트, 위험 URL 스킴 차단)
+- **완전한 위키 워크플로우**
+  - 분할 화면 실시간 미리보기 & 서식 툴바 편집기 (`/edit/[...title]`)
+  - 전체 리비전 역사, 바이트 증감, 판본 열람(`?rev=N`), 판본 간 Diff 비교(`/diff/[...title]`), 되돌리기, 삭제
+  - 실시간 역링크(`/backlink/[...title]`), 최근 변경(`/recent`), 문서별 토론 스레드 및 최근 토론(`/discuss/[...title]`, `/recent-discuss`)
+  - 자동완성 검색 & 문서 바로가기(`/search`), 전체 문서 이름공간별 색인(`/all`), 임의 문서(`/random`)
+  - 라이트/다크 테마 전환
+- **Zero-config 내장 데이터베이스**
+  - Node.js 22 내장 `node:sqlite` 사용 (`data/wiki.db` 자동 생성 및 초기 시드 문서 탑재)
+
+## 요구 사항
+
+- Node.js `>= 22.5.0`
+
+## 실행 방법
 
 ```bash
-# create a new project in the current directory
-npm create svelte@latest
-
-# create a new project in my-app
-npm create svelte@latest my-app
-```
-
-## Developing
-
-Once you've created a project and installed dependencies with `npm install` (or `pnpm install` or `yarn`), start a development server:
-
-```bash
+npm install
 npm run dev
-
-# or start the server and open the app in a new browser tab
-npm run dev -- --open
 ```
 
-## Building
+브라우저에서 `http://localhost:3000`으로 접속하면 초기 시드 문서(`대문`, `나무마크:문법 도움말`, `swifitNEST`, `틀:안내`, `위키엔진`)가 자동으로 준비됩니다.
 
-To create a production version of your app:
+## 테스트 및 빌드
 
 ```bash
-npm run build
+npm test        # 나무마크 파서 및 Diff 엔진 단위 테스트
+npm run lint    # ESLint 검사
+npm run build   # 프로덕션 빌드 검증
 ```
-
-You can preview the production build with `npm run preview`.
-
-> To deploy your app, you may need to install an [adapter](https://kit.svelte.dev/docs/adapters) for your target environment.
