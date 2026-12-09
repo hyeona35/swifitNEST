@@ -71,6 +71,26 @@ export function WikiSidebar() {
             <span>새 문서 작성</span>
           </Link>
         </div>
+        <div
+          style={{
+            borderTop: "1px solid var(--border)",
+            padding: "9px 14px",
+            display: "flex",
+            flexWrap: "wrap",
+            gap: "10px",
+            fontSize: "12px",
+          }}
+        >
+          <Link href="/wanted" style={{ color: "var(--text-secondary)" }}>
+            작성 필요
+          </Link>
+          <Link href="/orphaned" style={{ color: "var(--text-secondary)" }}>
+            고립 문서
+          </Link>
+          <Link href="/uncategorized" style={{ color: "var(--text-secondary)" }}>
+            분류 없음
+          </Link>
+        </div>
       </div>
 
       {categories.length > 0 && (

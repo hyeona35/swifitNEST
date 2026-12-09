@@ -27,7 +27,7 @@ export interface WikiRevision {
   author: string;
   byte_diff: number;
   byte_length: number;
-  action: "create" | "edit" | "revert" | "delete" | "restore";
+  action: "create" | "edit" | "revert" | "delete" | "restore" | "move";
   created_at: string;
 }
 
@@ -683,6 +683,169 @@ export function getDocumentCountByNamespace(namespace: string): number {
     .prepare("SELECT COUNT(*) as cnt FROM documents WHERE is_deleted = 0 AND namespace = ?")
     .get(namespace) as { cnt: number };
   return row.cnt;
+}
+
+export interface MoveDocumentInput {
+  fromTitle: string;
+  toTitle: string;
+  author?: string;
+  summary?: string;
+  leaveRedirect?: boolean;
+}
+
+export function moveDocument(input: MoveDocumentInput): WikiDocument {
+  const db = getDb();
+  const fromTitle = normalizeTitle(input.fromTitle);
+  const toTitle = normalizeTitle(input.toTitle);
+  const author = (input.author || "익명").trim() || "익명";
+  const leaveRedirect = input.leaveRedirect ?? true;
+
+  if (!fromTitle || !toTitle) {
+    throw new Error("원본 문서 제목과 이동할 문서 제목을 모두 입력해 주세요.");
+  }
+  if (fromTitle === toTitle) {
+    throw new Error("동일한 제목으로는 이동할 수 없습니다.");
+  }
+
+  const sourceRow = db.prepare("SELECT * FROM documents WHERE title = ? AND is_deleted = 0").get(fromTitle);
+  if (!sourceRow) {
+    throw new Error(`"${fromTitle}" 문서를 찾을 수 없습니다.`);
+  }
+  const source = toPlain<WikiDocument>(sourceRow);
+
+  const targetRow = db.prepare("SELECT * FROM documents WHERE title = ?").get(toTitle);
+  const target = targetRow ? toPlain<WikiDocument>(targetRow) : null;
+  if (target && !target.is_deleted) {
+    throw new Error(`"${toTitle}" 문서가 이미 존재합니다.`);
+  }
+
+  const { namespace: targetNamespace } = parseNamespace(toTitle);
+  const now = new Date().toISOString();
+  const nextRev = source.revision + 1;
+  const byteLen = Buffer.byteLength(source.content, "utf8");
+  const moveSummary = (input.summary || "").trim() || `"${fromTitle}"에서 "${toTitle}"로 문서 이동`;
+
+  db.exec("BEGIN");
+  try {
+    // If a deleted tombstone existed at target, remove it so the moved doc can take its slot cleanly
+    if (target && target.is_deleted) {
+      db.prepare("DELETE FROM documents WHERE title = ?").run(toTitle);
+      db.prepare("DELETE FROM revisions WHERE document_title = ?").run(toTitle);
+    }
+
+    // Remove old indexes for fromTitle
+    db.prepare("DELETE FROM document_links WHERE source_title = ?").run(fromTitle);
+    db.prepare("DELETE FROM document_categories WHERE document_title = ?").run(fromTitle);
+
+    // Move document row, revisions, and discussions
+    db.prepare(
+      `UPDATE documents
+       SET title = ?, namespace = ?, revision = ?, updated_at = ?
+       WHERE title = ?`,
+    ).run(toTitle, targetNamespace, nextRev, now, fromTitle);
+
+    db.prepare("UPDATE revisions SET document_title = ? WHERE document_title = ?").run(toTitle, fromTitle);
+    db.prepare("UPDATE discussions SET document_title = ? WHERE document_title = ?").run(toTitle, fromTitle);
+
+    // Record the move revision
+    db.prepare(
+      `INSERT INTO revisions (document_title, revision, content, summary, author, byte_diff, byte_length, action, created_at)
+       VALUES (?, ?, ?, ?, ?, 0, ?, 'move', ?)`,
+    ).run(toTitle, nextRev, source.content, moveSummary, author, byteLen, now);
+
+    // Rebuild indexes for the moved document
+    const redirectTarget = updateDocumentIndexes(db, toTitle, source.content, false);
+    db.prepare("UPDATE documents SET redirect_target = ? WHERE title = ?").run(redirectTarget, toTitle);
+
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+
+  // Optionally leave a #redirect stub at the old title
+  if (leaveRedirect) {
+    saveDocumentInternal(db, {
+      title: fromTitle,
+      content: `#redirect ${toTitle}`,
+      summary: `"${toTitle}"로 이동하며 넘겨주기 생성`,
+      author,
+      actionOverride: "create",
+    });
+  }
+
+  const moved = db.prepare("SELECT * FROM documents WHERE title = ?").get(toTitle);
+  return toPlain<WikiDocument>(moved);
+}
+
+export interface WantedPageItem {
+  title: string;
+  linkCount: number;
+}
+
+export function getWantedPages(limit = 50): WantedPageItem[] {
+  const db = getDb();
+  const rows = db
+    .prepare(
+      `SELECT l.target_title as title, COUNT(DISTINCT l.source_title) as linkCount
+       FROM document_links l
+       JOIN documents src ON src.title = l.source_title AND src.is_deleted = 0
+       LEFT JOIN documents dst ON dst.title = l.target_title AND dst.is_deleted = 0
+       WHERE dst.title IS NULL AND l.target_title NOT LIKE '분류:%'
+       GROUP BY l.target_title
+       ORDER BY linkCount DESC, l.target_title ASC
+       LIMIT ?`,
+    )
+    .all(limit);
+  return toPlainList<WantedPageItem>(rows);
+}
+
+export function getOrphanedPages(limit = 100): Pick<WikiDocument, "title" | "namespace" | "updated_at">[] {
+  const db = getDb();
+  const rows = db
+    .prepare(
+      `SELECT d.title, d.namespace, d.updated_at
+       FROM documents d
+       WHERE d.is_deleted = 0
+         AND d.redirect_target IS NULL
+         AND d.namespace = '문서'
+         AND d.title != '대문'
+         AND NOT EXISTS (
+           SELECT 1 FROM document_links l
+           JOIN documents src ON src.title = l.source_title AND src.is_deleted = 0
+           WHERE l.target_title = d.title AND l.source_title != d.title
+         )
+       ORDER BY d.title ASC
+       LIMIT ?`,
+    )
+    .all(limit);
+  return toPlainList(rows);
+}
+
+export function getUncategorizedPages(limit = 100): Pick<WikiDocument, "title" | "namespace" | "updated_at">[] {
+  const db = getDb();
+  const rows = db
+    .prepare(
+      `SELECT d.title, d.namespace, d.updated_at
+       FROM documents d
+       WHERE d.is_deleted = 0
+         AND d.redirect_target IS NULL
+         AND d.namespace = '문서'
+         AND NOT EXISTS (
+           SELECT 1 FROM document_categories c WHERE c.document_title = d.title
+         )
+       ORDER BY d.title ASC
+       LIMIT ?`,
+    )
+    .all(limit);
+  return toPlainList(rows);
+}
+
+export function resetDbForTesting() {
+  if (globalForDb.__swifitnestDb) {
+    globalForDb.__swifitnestDb.close();
+    globalForDb.__swifitnestDb = undefined;
+  }
 }
 
 export function renderWikiDocument(

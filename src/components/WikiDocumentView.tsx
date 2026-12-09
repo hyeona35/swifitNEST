@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import {
+  ArrowRightLeft,
+  FileCode2,
   FileEdit,
   FilePlus2,
   History,
@@ -117,7 +119,27 @@ export function WikiDocumentView({
             <Link2 size={14} />
             <span>역링크</span>
           </Link>
-          {doc && <DocumentDeleteButton title={title} />}
+          {doc && (
+            <>
+              <Link
+                href={
+                  viewingOldRev && displayRevNumber
+                    ? `${wikiHref(title, "/raw")}?rev=${displayRevNumber}`
+                    : wikiHref(title, "/raw")
+                }
+                className="doc-tool-btn"
+                id="doc-raw-btn"
+              >
+                <FileCode2 size={14} />
+                <span>원본</span>
+              </Link>
+              <Link href={wikiHref(title, "/move")} className="doc-tool-btn" id="doc-move-btn">
+                <ArrowRightLeft size={14} />
+                <span>이동</span>
+              </Link>
+              <DocumentDeleteButton title={title} />
+            </>
+          )}
         </div>
       </header>
 

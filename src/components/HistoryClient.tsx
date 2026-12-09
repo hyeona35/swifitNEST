@@ -140,6 +140,11 @@ export function HistoryClient({ title, revisions }: HistoryClientProps) {
                         되돌림
                       </span>
                     )}
+                    {rev.action === "move" && (
+                      <span className="badge badge-rev" style={{ marginLeft: 6 }}>
+                        이동
+                      </span>
+                    )}
                   </td>
                   <td style={{ fontWeight: 600 }}>{rev.author}</td>
                   <td style={{ fontSize: "12.5px", color: "var(--text-secondary)" }}>

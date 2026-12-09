@@ -1,0 +1,124 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  addDiscussionComment,
+  createDiscussion,
+  deleteDocument,
+  getBacklinks,
+  getDocument,
+  getDiscussionWithComments,
+  getOrphanedPages,
+  getRevisions,
+  getUncategorizedPages,
+  getWantedPages,
+  moveDocument,
+  resetDbForTesting,
+  revertDocument,
+  saveDocument,
+} from "../db";
+
+describe("Wiki SQLite DB Layer", () => {
+  beforeEach(() => {
+    process.env.WIKI_DB_PATH = ":memory:";
+    resetDbForTesting();
+  });
+
+  afterEach(() => {
+    resetDbForTesting();
+    delete process.env.WIKI_DB_PATH;
+  });
+
+  it("creates, edits, detects conflicts, reverts, and deletes documents", () => {
+    const created = saveDocument({
+      title: "테스트문서",
+      content: "초기 내용 [[없는문서]]",
+      summary: "최초 작성",
+      author: "테스터",
+    });
+    expect(created.revision).toBe(1);
+
+    const edited = saveDocument({
+      title: "테스트문서",
+      content: "수정된 내용 [[분류:연습]]",
+      summary: "분류 추가",
+      author: "테스터2",
+      baseRevision: 1,
+    });
+    expect(edited.revision).toBe(2);
+
+    expect(() =>
+      saveDocument({
+        title: "테스트문서",
+        content: "충돌 내용",
+        baseRevision: 1,
+      }),
+    ).toThrow(/편집 충돌/);
+
+    const reverted = revertDocument("테스트문서", 1, "관리자");
+    expect(reverted.revision).toBe(3);
+    expect(reverted.content).toBe("초기 내용 [[없는문서]]");
+
+    const deleted = deleteDocument("테스트문서", "관리자", "테스트 정리");
+    expect(deleted?.is_deleted).toBe(1);
+    expect(getDocument("테스트문서")).toBeNull();
+  });
+
+  it("moves documents preserving history & discussions and optionally leaves a redirect", () => {
+    saveDocument({
+      title: "옛이름",
+      content: "[[분류:테스트]] 본문입니다.",
+      author: "작성자",
+    });
+    const disc = createDiscussion({
+      documentTitle: "옛이름",
+      topic: "제목 변경 토론",
+      author: "작성자",
+      content: "새이름으로 옮깁시다.",
+    });
+    addDiscussionComment({
+      discussionId: disc.id,
+      author: "참여자",
+      content: "찬성합니다.",
+    });
+
+    const moved = moveDocument({
+      fromTitle: "옛이름",
+      toTitle: "새이름",
+      author: "이동자",
+      leaveRedirect: true,
+    });
+
+    expect(moved.title).toBe("새이름");
+    expect(moved.revision).toBe(2);
+
+    const revs = getRevisions("새이름");
+    expect(revs).toHaveLength(2);
+    expect(revs[0].action).toBe("move");
+
+    const oldStub = getDocument("옛이름");
+    expect(oldStub?.redirect_target).toBe("새이름");
+
+    const thread = getDiscussionWithComments(disc.id);
+    expect(thread?.discussion.document_title).toBe("새이름");
+    expect(thread?.comments).toHaveLength(2);
+  });
+
+  it("computes wanted, orphaned, uncategorized pages, and backlinks accurately", () => {
+    saveDocument({
+      title: "고립문서A",
+      content: "링크 대상: [[아직없는대상]]",
+      author: "테스터",
+    });
+
+    const wanted = getWantedPages(20);
+    expect(wanted.some((w) => w.title === "아직없는대상" && w.linkCount === 1)).toBe(true);
+
+    const backlinks = getBacklinks("아직없는대상");
+    expect(backlinks.map((b) => b.title)).toContain("고립문서A");
+
+    const orphaned = getOrphanedPages(50);
+    expect(orphaned.some((o) => o.title === "고립문서A")).toBe(true);
+
+    const uncategorized = getUncategorizedPages(50);
+    expect(uncategorized.some((u) => u.title === "고립문서A")).toBe(true);
+  });
+});
