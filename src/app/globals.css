@@ -3,94 +3,96 @@
    ========================================================================== */
 
 :root {
-  --bg-canvas: #f4f6f8;
+  --bg-canvas: #f5f6f4;
   --bg-surface: #ffffff;
-  --bg-subtle: #eef2f5;
+  --bg-subtle: #f1f4f3;
   --bg-elevated: #ffffff;
-  --bg-nav: #00796b;
-  --bg-nav-hover: rgba(255, 255, 255, 0.14);
+  --bg-nav: linear-gradient(135deg, #0b5d55 0%, #0e776c 100%);
+  --bg-nav-solid: #0d6d63;
+  --bg-nav-hover: rgba(255, 255, 255, 0.15);
 
-  --border: #dfe5ea;
-  --border-strong: #c6d0d9;
+  --border: #e1e7e6;
+  --border-strong: #c5d1cf;
 
-  --text-primary: #1a232b;
-  --text-secondary: #536471;
-  --text-muted: #7c8d9b;
+  --text-primary: #172126;
+  --text-secondary: #4c5d67;
+  --text-muted: #768893;
   --text-nav: #ffffff;
 
-  --accent: #00897b;
-  --accent-hover: #00695c;
-  --accent-soft: rgba(0, 137, 123, 0.09);
-  --accent-border: rgba(0, 137, 123, 0.28);
+  --accent: #0f766e;
+  --accent-hover: #0b5c55;
+  --accent-soft: rgba(15, 118, 110, 0.085);
+  --accent-border: rgba(15, 118, 110, 0.26);
 
-  --link: #0275d8;
-  --link-hover: #014c8c;
-  --link-missing: #d63939;
-  --link-ext: #098754;
+  --link: #0369a1;
+  --link-hover: #075985;
+  --link-missing: #cf3535;
+  --link-ext: #0d7a53;
 
-  --diff-add-bg: #e6f7ed;
-  --diff-add-text: #146c43;
+  --diff-add-bg: #e7f6ee;
+  --diff-add-text: #13683f;
   --diff-del-bg: #fdecec;
   --diff-del-text: #b42318;
 
-  --danger: #d63939;
-  --danger-soft: rgba(214, 57, 57, 0.1);
-  --warning-bg: #fff8e6;
-  --warning-border: #f0c36d;
-  --warning-text: #7a5200;
+  --danger: #cf3535;
+  --danger-soft: rgba(207, 53, 53, 0.09);
+  --warning-bg: #fff9eb;
+  --warning-border: #ecc36b;
+  --warning-text: #744d00;
 
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
+  --radius-sm: 7px;
+  --radius-md: 11px;
+  --radius-lg: 15px;
 
-  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
-  --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.08);
-  --shadow-popover: 0 12px 32px rgba(15, 23, 42, 0.16);
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04), 0 1px 4px rgba(15, 23, 42, 0.03);
+  --shadow-md: 0 8px 26px rgba(15, 23, 42, 0.07), 0 2px 6px rgba(15, 23, 42, 0.04);
+  --shadow-popover: 0 14px 36px rgba(15, 23, 42, 0.16), 0 2px 8px rgba(15, 23, 42, 0.08);
 
   --font-sans: var(--font-noto-sans-kr), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 html[data-theme="dark"] {
-  --bg-canvas: #101418;
-  --bg-surface: #171d22;
-  --bg-subtle: #1f272e;
-  --bg-elevated: #222b33;
-  --bg-nav: #112426;
+  --bg-canvas: #0d1216;
+  --bg-surface: #141b21;
+  --bg-subtle: #1b242c;
+  --bg-elevated: #1e2831;
+  --bg-nav: linear-gradient(135deg, #0d2224 0%, #122e31 100%);
+  --bg-nav-solid: #0f2628;
   --bg-nav-hover: rgba(45, 212, 191, 0.14);
 
-  --border: #2a343d;
-  --border-strong: #3b4955;
+  --border: #25313b;
+  --border-strong: #374754;
 
-  --text-primary: #e6edf3;
-  --text-secondary: #9aaab8;
-  --text-muted: #708291;
+  --text-primary: #e8eef3;
+  --text-secondary: #9aabb8;
+  --text-muted: #6f8290;
   --text-nav: #ecfdf5;
 
   --accent: #2dd4bf;
   --accent-hover: #5eead4;
-  --accent-soft: rgba(45, 212, 191, 0.12);
-  --accent-border: rgba(45, 212, 191, 0.34);
+  --accent-soft: rgba(45, 212, 191, 0.11);
+  --accent-border: rgba(45, 212, 191, 0.32);
 
   --link: #60a5fa;
   --link-hover: #93c5fd;
   --link-missing: #f87171;
   --link-ext: #4ade80;
 
-  --diff-add-bg: rgba(20, 108, 67, 0.25);
+  --diff-add-bg: rgba(20, 108, 67, 0.24);
   --diff-add-text: #6ee7b7;
-  --diff-del-bg: rgba(180, 35, 24, 0.28);
+  --diff-del-bg: rgba(180, 35, 24, 0.26);
   --diff-del-text: #fca5a5;
 
   --danger: #f87171;
   --danger-soft: rgba(248, 113, 113, 0.14);
-  --warning-bg: rgba(245, 158, 11, 0.12);
-  --warning-border: rgba(245, 158, 11, 0.35);
+  --warning-bg: rgba(245, 158, 11, 0.11);
+  --warning-border: rgba(245, 158, 11, 0.34);
   --warning-text: #fcd34d;
 
-  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.3);
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.32);
   --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.45);
-  --shadow-popover: 0 14px 36px rgba(0, 0, 0, 0.6);
+  --shadow-popover: 0 16px 40px rgba(0, 0, 0, 0.62);
 }
 
 *,
@@ -106,19 +108,26 @@ html {
 body {
   margin: 0;
   font-family: var(--font-sans);
-  background: var(--bg-canvas);
+  background-color: var(--bg-canvas);
+  background-image: radial-gradient(ellipse 90% 420px at 50% 0%, rgba(15, 118, 110, 0.055), transparent 72%);
   color: var(--text-primary);
-  line-height: 1.68;
+  line-height: 1.72;
   font-size: 15px;
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
   min-height: 100vh;
   display: flex;
   flex-direction: column;
 }
 
+html[data-theme="dark"] body {
+  background-image: radial-gradient(ellipse 90% 420px at 50% 0%, rgba(45, 212, 191, 0.055), transparent 72%);
+}
+
 a {
   color: var(--link);
   text-decoration: none;
+  transition: color 0.14s ease;
 }
 
 a:hover {
@@ -134,6 +143,11 @@ select {
   color: inherit;
 }
 
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 /* ==========================================================================
    Top Navigation Bar
    ========================================================================== */
@@ -144,8 +158,8 @@ select {
   z-index: 60;
   background: var(--bg-nav);
   color: var(--text-nav);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow: var(--shadow-sm);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 2px 12px rgba(7, 36, 33, 0.14);
 }
 
 .wiki-header-inner {
@@ -1771,4 +1785,140 @@ html[data-theme="dark"] .nm-table.nm-dual-border .nm-td {
 .wiki-search-item.is-active {
   background: var(--accent-soft);
 }
+
+/* ==========================================================================
+   Stage 4 Visual & Editorial Typography Polish
+   ========================================================================== */
+
+.doc-title,
+.nm-heading,
+.nm-toc-title,
+.wiki-side-header {
+  word-break: keep-all;
+}
+
+.wiki-main-card {
+  transition: border-color 0.2s ease;
+}
+
+.nm-heading {
+  padding: 6px 4px 8px;
+  border-radius: 6px 6px 0 0;
+  transition: background 0.14s ease;
+}
+
+.nm-heading:hover {
+  background: var(--bg-subtle);
+}
+
+.nm-toc {
+  box-shadow: var(--shadow-sm);
+}
+
+.nm-toc-link {
+  display: inline-block;
+  padding: 1px 4px;
+  border-radius: 4px;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.nm-toc-link:hover {
+  background: var(--accent-soft);
+}
+
+.nm-folding-summary {
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.nm-folding-summary:hover {
+  background: var(--accent-soft);
+}
+
+.nm-fn-popover {
+  animation: nmPopoverIn 0.15s ease-out;
+}
+
+@keyframes nmPopoverIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.wiki-side-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  opacity: 0.72;
+  flex-shrink: 0;
+}
+
+.wiki-side-special-links {
+  border-top: 1px solid var(--border);
+  padding: 10px 14px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  font-size: 12px;
+  background: var(--bg-subtle);
+}
+
+.wiki-side-special-links a {
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.wiki-side-special-links a:hover {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.doc-category-chip {
+  transition: border-color 0.14s ease, background 0.14s ease, transform 0.12s ease;
+}
+
+.doc-category-chip:hover {
+  transform: translateY(-1px);
+}
+
+.btn:active {
+  transform: translateY(1px);
+}
+
+/* Clean Encyclopedia Print Stylesheet */
+@media print {
+  .wiki-header,
+  .wiki-sidebar,
+  .wiki-footer,
+  .doc-toolbar,
+  .nm-section-edit,
+  .nm-section-controls,
+  .nm-code-copy,
+  .reader-dock {
+    display: none !important;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  .wiki-shell {
+    display: block;
+    padding: 0;
+    max-width: 100%;
+  }
+
+  .wiki-main-card {
+    border: none;
+    box-shadow: none;
+    padding: 0;
+  }
+}
+
 
