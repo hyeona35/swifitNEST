@@ -99,3 +99,32 @@ export function formatByteDiff(diff: number): string {
   if (diff > 0) return `+${diff}`;
   return String(diff);
 }
+
+export function authorHref(author: string): string {
+  return `/contribution/${encodeURIComponent(author.trim() || "익명")}`;
+}
+
+export function estimateReadingMinutes(content: string): number {
+  const plain = content
+    .replace(/\{\{\{#![^\n]+\n?/g, "")
+    .replace(/\{\{\{|\}\}\}/g, "")
+    .replace(/\[\[분류:[^\]]+\]\]/g, "")
+    .replace(/\[\[([^|\]]+\|)?([^\]]+)\]\]/g, "$2")
+    .replace(/\s+/g, "");
+  // Average Korean/mixed reading speed ~500 characters/min
+  return Math.max(1, Math.round(plain.length / 500));
+}
+
+export function getSubpageBreadcrumbs(title: string): { label: string; fullTitle: string }[] {
+  const parts = title.split("/").filter((p) => p.length > 0);
+  if (parts.length <= 1) return [];
+  const crumbs: { label: string; fullTitle: string }[] = [];
+  for (let i = 0; i < parts.length; i++) {
+    crumbs.push({
+      label: parts[i],
+      fullTitle: parts.slice(0, i + 1).join("/"),
+    });
+  }
+  return crumbs;
+}
+

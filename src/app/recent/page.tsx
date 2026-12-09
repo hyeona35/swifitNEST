@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getRecentChanges } from "@/lib/db";
-import { formatByteDiff, formatDateTime, wikiHref } from "@/lib/wiki-utils";
+import { authorHref, formatByteDiff, formatDateTime, wikiHref } from "@/lib/wiki-utils";
 
 export const dynamic = "force-dynamic";
 
@@ -63,7 +63,11 @@ export default function RecentChangesPage() {
                   <td style={{ color: rev.summary ? "var(--text-primary)" : "var(--text-muted)" }}>
                     {rev.summary || "(요약 없음)"}
                   </td>
-                  <td style={{ fontWeight: 600 }}>{rev.author}</td>
+                  <td style={{ fontWeight: 600 }}>
+                    <Link href={authorHref(rev.author)} className="author-link">
+                      {rev.author}
+                    </Link>
+                  </td>
                   <td style={{ fontSize: "12.5px", color: "var(--text-secondary)" }}>
                     {formatDateTime(rev.created_at)}
                   </td>

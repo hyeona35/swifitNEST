@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { GitCompare, RotateCcw } from "lucide-react";
 import type { WikiRevision } from "@/lib/db";
-import { formatByteDiff, formatDateTime, wikiHref } from "@/lib/wiki-utils";
+import { authorHref, formatByteDiff, formatDateTime, wikiHref } from "@/lib/wiki-utils";
 
 interface HistoryClientProps {
   title: string;
@@ -146,7 +146,11 @@ export function HistoryClient({ title, revisions }: HistoryClientProps) {
                       </span>
                     )}
                   </td>
-                  <td style={{ fontWeight: 600 }}>{rev.author}</td>
+                  <td style={{ fontWeight: 600 }}>
+                    <Link href={authorHref(rev.author)} className="author-link">
+                      {rev.author}
+                    </Link>
+                  </td>
                   <td style={{ fontSize: "12.5px", color: "var(--text-secondary)" }}>
                     {formatDateTime(rev.created_at)}
                   </td>

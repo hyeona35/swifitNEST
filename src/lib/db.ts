@@ -841,6 +841,67 @@ export function getUncategorizedPages(limit = 100): Pick<WikiDocument, "title" |
   return toPlainList(rows);
 }
 
+export interface AuthorContributions {
+  author: string;
+  totalEdits: number;
+  uniqueDocuments: number;
+  netBytes: number;
+  revisions: WikiRevision[];
+  discussions: {
+    discussion_id: number;
+    document_title: string;
+    topic: string;
+    status: "open" | "closed";
+    comment_count: number;
+    last_activity: string;
+  }[];
+}
+
+export function getAuthorContributions(authorRaw: string, limit = 60): AuthorContributions {
+  const db = getDb();
+  const author = authorRaw.trim() || "익명";
+
+  const statsRow = db
+    .prepare(
+      `SELECT COUNT(*) as totalEdits,
+              COUNT(DISTINCT document_title) as uniqueDocuments,
+              COALESCE(SUM(byte_diff), 0) as netBytes
+       FROM revisions
+       WHERE author = ?`,
+    )
+    .get(author) as { totalEdits: number; uniqueDocuments: number; netBytes: number };
+
+  const revRows = db
+    .prepare("SELECT * FROM revisions WHERE author = ? ORDER BY id DESC LIMIT ?")
+    .all(author, limit);
+
+  const discRows = db
+    .prepare(
+      `SELECT d.id as discussion_id,
+              d.document_title,
+              d.topic,
+              d.status,
+              COUNT(c.id) as comment_count,
+              MAX(c.created_at) as last_activity
+       FROM discussion_comments c
+       JOIN discussions d ON d.id = c.discussion_id
+       WHERE c.author = ?
+       GROUP BY d.id
+       ORDER BY last_activity DESC
+       LIMIT 30`,
+    )
+    .all(author);
+
+  return {
+    author,
+    totalEdits: statsRow.totalEdits,
+    uniqueDocuments: statsRow.uniqueDocuments,
+    netBytes: statsRow.netBytes,
+    revisions: toPlainList<WikiRevision>(revRows),
+    discussions: toPlainList(discRows),
+  };
+}
+
 export function resetDbForTesting() {
   if (globalForDb.__swifitnestDb) {
     globalForDb.__swifitnestDb.close();

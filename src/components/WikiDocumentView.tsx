@@ -17,8 +17,10 @@ import {
   searchDocuments,
 } from "@/lib/db";
 import {
+  estimateReadingMinutes,
   formatDateTime,
   getInitialGroup,
+  getSubpageBreadcrumbs,
   parseNamespace,
   wikiHref,
 } from "@/lib/wiki-utils";
@@ -42,6 +44,7 @@ export function WikiDocumentView({
   const { namespace, name } = parseNamespace(title);
   const isCategoryPage = namespace === "분류";
   const doc = getDocument(title);
+  const breadcrumbs = getSubpageBreadcrumbs(title);
 
   // Follow #redirect unless ?noredirect=1 or viewing an old revision
   if (doc && doc.redirect_target && !noRedirect && !requestedRev) {
@@ -72,6 +75,9 @@ export function WikiDocumentView({
       ? renderWikiDocument(title, displayContent, { showSectionEdit: !viewingOldRev })
       : null;
 
+  const readingMinutes = displayContent !== null ? estimateReadingMinutes(displayContent) : null;
+  const byteSize = displayContent !== null ? Buffer.byteLength(displayContent, "utf8") : null;
+
   const categoryMembers = isCategoryPage ? getCategoryMembers(name) : [];
   const groupedMembers = new Map<string, { title: string; namespace: string }[]>();
   for (const member of categoryMembers) {
@@ -91,6 +97,20 @@ export function WikiDocumentView({
     <article>
       <header className="doc-header">
         <div className="doc-title-group">
+          {breadcrumbs.length > 0 && (
+            <nav className="doc-breadcrumbs" aria-label="상위 문서 경로">
+              {breadcrumbs.map((crumb, idx) => (
+                <span key={crumb.fullTitle}>
+                  {idx > 0 && <span className="doc-breadcrumb-sep">›</span>}
+                  {idx < breadcrumbs.length - 1 ? (
+                    <Link href={wikiHref(crumb.fullTitle)}>{crumb.label}</Link>
+                  ) : (
+                    <span>{crumb.label}</span>
+                  )}
+                </span>
+              ))}
+            </nav>
+          )}
           {namespace !== "문서" && (
             <span className="doc-namespace-tag">{namespace}</span>
           )}
@@ -99,6 +119,8 @@ export function WikiDocumentView({
             <div className="doc-meta">
               <span>최종 수정: {formatDateTime(displayUpdatedAt)}</span>
               {displayRevNumber && <span>판본: r{displayRevNumber}</span>}
+              {readingMinutes !== null && <span>약 {readingMinutes}분 읽기</span>}
+              {byteSize !== null && <span>{byteSize.toLocaleString("ko-KR")} B</span>}
             </div>
           )}
         </div>

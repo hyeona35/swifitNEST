@@ -3,6 +3,7 @@ import {
   addDiscussionComment,
   createDiscussion,
   deleteDocument,
+  getAuthorContributions,
   getBacklinks,
   getDocument,
   getDiscussionWithComments,
@@ -120,5 +121,30 @@ describe("Wiki SQLite DB Layer", () => {
 
     const uncategorized = getUncategorizedPages(50);
     expect(uncategorized.some((u) => u.title === "고립문서A")).toBe(true);
+  });
+
+  it("aggregates author edit and discussion contributions accurately", () => {
+    saveDocument({
+      title: "기여테스트1",
+      content: "첫 번째 문서",
+      author: "기여자X",
+    });
+    saveDocument({
+      title: "기여테스트2",
+      content: "두 번째 문서",
+      author: "기여자X",
+    });
+    createDiscussion({
+      documentTitle: "기여테스트1",
+      topic: "기여 토론",
+      author: "기여자X",
+      content: "의견 남깁니다.",
+    });
+
+    const contrib = getAuthorContributions("기여자X");
+    expect(contrib.totalEdits).toBe(2);
+    expect(contrib.uniqueDocuments).toBe(2);
+    expect(contrib.netBytes).toBeGreaterThan(0);
+    expect(contrib.discussions).toHaveLength(1);
   });
 });
