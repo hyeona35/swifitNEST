@@ -6,10 +6,15 @@ import { CheckCircle2, Lock, Send } from "lucide-react";
 import type { WikiDiscussion, WikiDiscussionComment } from "@/lib/db";
 import { formatDateTime } from "@/lib/wiki-utils";
 import { useWikiAuthor } from "@/lib/client-prefs";
+import { NamumarkContent } from "./NamumarkContent";
+
+export interface RenderedDiscussionComment extends WikiDiscussionComment {
+  renderedHtml?: string;
+}
 
 interface DiscussionThreadClientProps {
   discussion: WikiDiscussion;
-  initialComments: WikiDiscussionComment[];
+  initialComments: RenderedDiscussionComment[];
 }
 
 export function DiscussionThreadClient({
@@ -17,7 +22,7 @@ export function DiscussionThreadClient({
   initialComments,
 }: DiscussionThreadClientProps) {
   const router = useRouter();
-  const [comments, setComments] = useState(initialComments);
+  const [comments, setComments] = useState<RenderedDiscussionComment[]>(initialComments);
   const [status, setStatus] = useState(discussion.status);
   const { author, setAuthor, persistAuthor } = useWikiAuthor();
   const [content, setContent] = useState("");
@@ -36,7 +41,7 @@ export function DiscussionThreadClient({
         body: JSON.stringify({ author: author.trim() || "익명", content }),
       });
       const data = (await res.json().catch(() => ({}))) as {
-        comment?: WikiDiscussionComment;
+        comment?: RenderedDiscussionComment;
         error?: string;
       };
       if (!res.ok || !data.comment) {
@@ -114,7 +119,9 @@ export function DiscussionThreadClient({
               {formatDateTime(c.created_at)}
             </span>
           </header>
-          <div className="discuss-card-body">{c.content}</div>
+          <div className="discuss-card-body">
+            {c.renderedHtml ? <NamumarkContent html={c.renderedHtml} /> : c.content}
+          </div>
         </article>
       ))}
 

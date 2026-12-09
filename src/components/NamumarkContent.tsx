@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import { ChevronsDownUp, ChevronsUpDown } from "lucide-react";
 
 interface FootnotePopoverState {
   id: string;
@@ -12,11 +13,13 @@ interface FootnotePopoverState {
 
 interface NamumarkContentProps {
   html: string;
+  showSectionControls?: boolean;
 }
 
-export function NamumarkContent({ html }: NamumarkContentProps) {
+export function NamumarkContent({ html, showSectionControls = false }: NamumarkContentProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [popover, setPopover] = useState<FootnotePopoverState | null>(null);
+  const [allCollapsed, setAllCollapsed] = useState(false);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -88,8 +91,32 @@ export function NamumarkContent({ html }: NamumarkContentProps) {
     return () => window.removeEventListener("keydown", closeOnKey);
   }, [popover]);
 
+  function handleToggleAllSections() {
+    const el = containerRef.current;
+    if (!el) return;
+    const nextCollapsed = !allCollapsed;
+    const headings = el.querySelectorAll<HTMLElement>("[data-section-toggle]");
+    const bodies = el.querySelectorAll<HTMLElement>("[data-section-body]");
+    headings.forEach((h) => h.classList.toggle("is-collapsed", nextCollapsed));
+    bodies.forEach((b) => b.classList.toggle("is-collapsed", nextCollapsed));
+    setAllCollapsed(nextCollapsed);
+  }
+
   return (
     <>
+      {showSectionControls && (
+        <div className="nm-section-controls">
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={handleToggleAllSections}
+            title={allCollapsed ? "모든 문단 펼치기" : "모든 문단 접기"}
+          >
+            {allCollapsed ? <ChevronsUpDown size={13} /> : <ChevronsDownUp size={13} />}
+            <span>{allCollapsed ? "모든 문단 펼치기" : "모든 문단 접기"}</span>
+          </button>
+        </div>
+      )}
       <div
         ref={containerRef}
         className="nm-content"

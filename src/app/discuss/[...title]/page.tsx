@@ -3,7 +3,7 @@ import Link from "next/link";
 import { ArrowLeft, MessageSquare } from "lucide-react";
 import { DiscussionCreateForm } from "@/components/DiscussionListClient";
 import { DiscussionThreadClient } from "@/components/DiscussionThreadClient";
-import { getDiscussions, getDiscussionWithComments } from "@/lib/db";
+import { getDiscussions, getDiscussionWithComments, renderWikiDocument } from "@/lib/db";
 import { decodeWikiSlug, formatRelativeTime, wikiHref } from "@/lib/wiki-utils";
 
 export const dynamic = "force-dynamic";
@@ -27,6 +27,12 @@ export default async function DocumentDiscussPage({ params, searchParams }: Page
 
   const activeThread =
     threadId && Number.isInteger(threadId) ? getDiscussionWithComments(threadId) : null;
+  const renderedComments = activeThread
+    ? activeThread.comments.map((c) => ({
+        ...c,
+        renderedHtml: renderWikiDocument(title, c.content, { showSectionEdit: false }).html,
+      }))
+    : [];
   const discussions = getDiscussions(title, 50);
 
   return (
@@ -54,7 +60,7 @@ export default async function DocumentDiscussPage({ params, searchParams }: Page
       {activeThread ? (
         <DiscussionThreadClient
           discussion={activeThread.discussion}
-          initialComments={activeThread.comments}
+          initialComments={renderedComments}
         />
       ) : (
         <>

@@ -12,13 +12,17 @@ import {
   Link2,
   List,
   MessageSquareQuote,
+  Palette,
+  RotateCcw,
   Save,
+  Sigma,
   Strikethrough,
   Table2,
   Tag,
+  X,
 } from "lucide-react";
-import { wikiHref } from "@/lib/wiki-utils";
 import { useWikiAuthor } from "@/lib/client-prefs";
+import { wikiHref } from "@/lib/wiki-utils";
 import { NamumarkContent } from "./NamumarkContent";
 
 interface WikiEditorProps {
@@ -31,6 +35,23 @@ interface WikiEditorProps {
 
 type ViewMode = "split" | "edit" | "preview";
 
+function getDraftStorageKey(title: string, sectionIndex: number | null): string {
+  return `swifitnest-draft:${title}:${sectionIndex ?? "full"}`;
+}
+
+function readStoredDraft(key: string, initialContent: string): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (raw !== null && raw !== initialContent && raw.trim().length > 0) {
+      return raw;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
 export function WikiEditor({
   title,
   initialContent,
@@ -40,6 +61,7 @@ export function WikiEditor({
 }: WikiEditorProps) {
   const router = useRouter();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const draftKey = getDraftStorageKey(title, sectionIndex);
 
   const [content, setContent] = useState(initialContent);
   const [summary, setSummary] = useState("");
@@ -50,6 +72,36 @@ export function WikiEditor({
   const [previewLoading, setPreviewLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [savedDraftCandidate, setSavedDraftCandidate] = useState<string | null>(() =>
+    readStoredDraft(draftKey, initialContent),
+  );
+  const [autosaveStatus, setAutosaveStatus] = useState<string>("");
+
+  const isDirty = content !== initialContent;
+
+  // Autosave draft to localStorage with debounce
+  useEffect(() => {
+    if (!isDirty) return;
+    const timer = setTimeout(() => {
+      try {
+        window.localStorage.setItem(draftKey, content);
+        setAutosaveStatus("임시 저장됨");
+      } catch {
+        // ignore quota errors
+      }
+    }, 650);
+    return () => clearTimeout(timer);
+  }, [content, draftKey, isDirty]);
+
+  // Warn before leaving page with unsaved changes
+  useEffect(() => {
+    if (!isDirty || saving) return;
+    function onBeforeUnload(e: BeforeUnloadEvent) {
+      e.preventDefault();
+    }
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [isDirty, saving]);
 
   // Debounced live Namumark server preview
   useEffect(() => {
@@ -107,6 +159,11 @@ export function WikiEditor({
         setError(data.error || "저장에 실패했습니다.");
         return;
       }
+      try {
+        window.localStorage.removeItem(draftKey);
+      } catch {
+        // ignore
+      }
       router.push(wikiHref(title));
       router.refresh();
     } catch {
@@ -114,7 +171,7 @@ export function WikiEditor({
     } finally {
       setSaving(false);
     }
-  }, [author, baseRevision, content, persistAuthor, router, sectionIndex, summary, title]);
+  }, [author, baseRevision, content, draftKey, persistAuthor, router, sectionIndex, summary, title]);
 
   // Ctrl+S / Cmd+S shortcut
   useEffect(() => {
@@ -142,7 +199,39 @@ export function WikiEditor({
     });
   }
 
+  function handleTextareaKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.key === "Tab") {
+      e.preventDefault();
+      const ta = e.currentTarget;
+      const start = ta.selectionStart;
+      const end = ta.selectionEnd;
+      const next = content.slice(0, start) + "  " + content.slice(end);
+      setContent(next);
+      requestAnimationFrame(() => {
+        ta.setSelectionRange(start + 2, start + 2);
+      });
+    }
+  }
+
+  function handleRestoreDraft() {
+    if (savedDraftCandidate !== null) {
+      setContent(savedDraftCandidate);
+      setSavedDraftCandidate(null);
+      setAutosaveStatus("초안 복원됨");
+    }
+  }
+
+  function handleDiscardDraft() {
+    setSavedDraftCandidate(null);
+    try {
+      window.localStorage.removeItem(draftKey);
+    } catch {
+      // ignore
+    }
+  }
+
   const byteSize = new TextEncoder().encode(content).length;
+  const lineCount = content === "" ? 0 : content.split("\n").length;
 
   return (
     <div>
@@ -151,6 +240,22 @@ export function WikiEditor({
           <span>
             <strong>문단 #{sectionIndex}</strong> 부분 편집 모드입니다. 저장 시 해당 문단만 안전하게 병합됩니다.
           </span>
+        </div>
+      )}
+
+      {savedDraftCandidate !== null && (
+        <div className="wiki-banner wiki-banner-warn">
+          <span>이전에 임시 저장된 편집 초안이 있습니다. 복원하시겠습니까?</span>
+          <div style={{ display: "flex", gap: "6px" }}>
+            <button type="button" className="btn btn-primary btn-sm" onClick={handleRestoreDraft}>
+              <RotateCcw size={13} />
+              <span>초안 복원</span>
+            </button>
+            <button type="button" className="btn btn-sm" onClick={handleDiscardDraft}>
+              <X size={13} />
+              <span>버리기</span>
+            </button>
+          </div>
         </div>
       )}
 
@@ -180,6 +285,14 @@ export function WikiEditor({
           onClick={() => insertWrap("~~", "~~", "취소선")}
         >
           <Strikethrough size={14} />
+        </button>
+        <button
+          type="button"
+          className="editor-tool-btn"
+          title="색상 ({{{#라이트,#다크 텍스트}}})"
+          onClick={() => insertWrap("{{{#00897b,#2dd4bf ", "}}}", "강조 텍스트")}
+        >
+          <Palette size={14} />
         </button>
         <button
           type="button"
@@ -230,6 +343,15 @@ export function WikiEditor({
         >
           <Table2 size={14} />
           <span>표</span>
+        </button>
+        <button
+          type="button"
+          className="editor-tool-btn"
+          title="수식 (<math>LaTeX</math>)"
+          onClick={() => insertWrap("<math>", "</math>", "E = mc^2")}
+        >
+          <Sigma size={14} />
+          <span>수식</span>
         </button>
         <button
           type="button"
@@ -292,8 +414,12 @@ export function WikiEditor({
             id="wiki-editor-textarea"
             className="editor-textarea"
             value={content}
-            onChange={(e) => setContent(e.target.value)}
-            placeholder="나무마크 문법으로 문서를 작성해 보세요. (예: == 개요 ==, '''굵게''', [[링크]], [* 각주])"
+            onChange={(e) => {
+              setContent(e.target.value);
+              if (autosaveStatus) setAutosaveStatus("");
+            }}
+            onKeyDown={handleTextareaKeyDown}
+            placeholder="나무마크 문법으로 문서를 작성해 보세요. (예: == 개요 ==, '''굵게''', [[링크]], [* 각주], <math>E=mc^2</math>)"
             spellCheck={false}
           />
         )}
@@ -336,6 +462,20 @@ export function WikiEditor({
             )}
           </div>
         )}
+      </div>
+
+      <div className="editor-statusbar">
+        <span>
+          {lineCount.toLocaleString("ko-KR")}줄 · {content.length.toLocaleString("ko-KR")}자 ·{" "}
+          {byteSize.toLocaleString("ko-KR")} bytes
+        </span>
+        <span>
+          {autosaveStatus
+            ? `✓ ${autosaveStatus}`
+            : isDirty
+              ? "변경 사항 있음 (Tab 들여쓰기 · Ctrl+S 저장)"
+              : "Ctrl+S로 바로 저장할 수 있습니다"}
+        </span>
       </div>
 
       <div className="editor-footer-grid">

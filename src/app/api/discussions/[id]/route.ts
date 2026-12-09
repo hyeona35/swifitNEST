@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import {
   addDiscussionComment,
   getDiscussionWithComments,
+  renderWikiDocument,
   updateDiscussionStatus,
 } from "@/lib/db";
 
@@ -37,7 +38,10 @@ export async function POST(
       author: body.author,
       content: body.content || "",
     });
-    return NextResponse.json({ comment }, { status: 201 });
+    const renderedHtml = renderWikiDocument(`토론:${numId}`, comment.content, {
+      showSectionEdit: false,
+    }).html;
+    return NextResponse.json({ comment: { ...comment, renderedHtml } }, { status: 201 });
   } catch (err) {
     const message = err instanceof Error ? err.message : "댓글 작성 중 오류가 발생했습니다.";
     return NextResponse.json({ error: message }, { status: 400 });

@@ -24,6 +24,7 @@ import {
 } from "@/lib/wiki-utils";
 import { DocumentDeleteButton } from "./DocumentDeleteButton";
 import { NamumarkContent } from "./NamumarkContent";
+import { ReaderFloatingDock } from "./ReaderFloatingDock";
 
 interface WikiDocumentViewProps {
   title: string;
@@ -184,7 +185,15 @@ export function WikiDocumentView({
       )}
 
       {rendered ? (
-        <NamumarkContent html={rendered.html} />
+        <>
+          <NamumarkContent
+            html={rendered.html}
+            showSectionControls={rendered.headings.length >= 2}
+          />
+          {rendered.headings.length >= 2 && (
+            <ReaderFloatingDock hasToc={rendered.html.includes('id="toc"')} />
+          )}
+        </>
       ) : !isCategoryPage ? (
         <div className="wiki-empty-box">
           <h2 className="wiki-empty-title">해당 문서를 찾을 수 없습니다.</h2>
