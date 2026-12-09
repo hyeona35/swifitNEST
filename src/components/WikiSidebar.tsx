@@ -73,11 +73,14 @@ export function WikiSidebar() {
           </Link>
         </div>
         <div className="wiki-side-special-links">
+          <Link href="/special" style={{ color: "var(--accent)", fontWeight: 700 }}>
+            특수 문서
+          </Link>
           <Link href="/bookmarks">관심 문서</Link>
           <Link href="/stats">통계 · 백업</Link>
           <Link href="/wanted">작성 필요</Link>
+          <Link href="/short">짧은 문서</Link>
           <Link href="/orphaned">고립 문서</Link>
-          <Link href="/uncategorized">분류 없음</Link>
         </div>
       </div>
 

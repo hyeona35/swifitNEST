@@ -431,6 +431,89 @@ export function getRecentChanges(limit = 30): WikiRevision[] {
   return toPlainList<WikiRevision>(rows);
 }
 
+export function getRecentChangesFiltered(opts: {
+  limit?: number;
+  action?: string;
+  namespace?: string;
+}): WikiRevision[] {
+  const db = getDb();
+  const limit = opts.limit ?? 60;
+  const where: string[] = [];
+  const params: (string | number)[] = [];
+
+  if (opts.action && opts.action !== "all") {
+    where.push("r.action = ?");
+    params.push(opts.action);
+  }
+  if (opts.namespace && opts.namespace !== "전체") {
+    where.push("d.namespace = ?");
+    params.push(opts.namespace);
+  }
+
+  const whereSql = where.length > 0 ? `WHERE ${where.join(" AND ")}` : "";
+  const sql = `
+    SELECT r.*
+    FROM revisions r
+    LEFT JOIN documents d ON d.title = r.document_title
+    ${whereSql}
+    ORDER BY r.id DESC
+    LIMIT ?
+  `;
+  params.push(limit);
+  const rows = db.prepare(sql).all(...params);
+  return toPlainList<WikiRevision>(rows);
+}
+
+export interface RankedPageItem {
+  title: string;
+  namespace: string;
+  byteLength: number;
+  revision: number;
+  updated_at: string;
+}
+
+export function getShortestPages(limit = 50): RankedPageItem[] {
+  const db = getDb();
+  const rows = db
+    .prepare(
+      `SELECT title, namespace, LENGTH(CAST(content AS BLOB)) as byteLength, revision, updated_at
+       FROM documents
+       WHERE is_deleted = 0 AND redirect_target IS NULL AND namespace = '문서'
+       ORDER BY byteLength ASC, title ASC
+       LIMIT ?`,
+    )
+    .all(limit);
+  return toPlainList<RankedPageItem>(rows);
+}
+
+export function getLongestPages(limit = 50): RankedPageItem[] {
+  const db = getDb();
+  const rows = db
+    .prepare(
+      `SELECT title, namespace, LENGTH(CAST(content AS BLOB)) as byteLength, revision, updated_at
+       FROM documents
+       WHERE is_deleted = 0 AND redirect_target IS NULL AND namespace = '문서'
+       ORDER BY byteLength DESC, title ASC
+       LIMIT ?`,
+    )
+    .all(limit);
+  return toPlainList<RankedPageItem>(rows);
+}
+
+export function getOldestPages(limit = 50): RankedPageItem[] {
+  const db = getDb();
+  const rows = db
+    .prepare(
+      `SELECT title, namespace, LENGTH(CAST(content AS BLOB)) as byteLength, revision, updated_at
+       FROM documents
+       WHERE is_deleted = 0 AND redirect_target IS NULL AND namespace = '문서'
+       ORDER BY updated_at ASC, title ASC
+       LIMIT ?`,
+    )
+    .all(limit);
+  return toPlainList<RankedPageItem>(rows);
+}
+
 export function getBacklinks(targetTitleRaw: string): { title: string; namespace: string }[] {
   const db = getDb();
   const targetTitle = normalizeTitle(targetTitleRaw);

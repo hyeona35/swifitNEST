@@ -25,6 +25,7 @@ import {
   parseNamespace,
   wikiHref,
 } from "@/lib/wiki-utils";
+import { CiteDocumentButton } from "./CiteDocumentButton";
 import { DocumentDeleteButton } from "./DocumentDeleteButton";
 import { DocumentLockButton } from "./DocumentLockButton";
 import { DocumentStarButton } from "./DocumentStarButton";
@@ -164,6 +165,13 @@ export function WikiDocumentView({
                 <ArrowRightLeft size={14} />
                 <span>이동</span>
               </Link>
+              {displayRevNumber && displayUpdatedAt && (
+                <CiteDocumentButton
+                  title={title}
+                  revision={displayRevNumber}
+                  updatedAt={displayUpdatedAt}
+                />
+              )}
               <DocumentLockButton title={title} isLocked={Boolean(doc.is_locked)} />
               <DocumentDeleteButton title={title} />
             </>
