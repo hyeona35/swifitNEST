@@ -1,12 +1,13 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Bold,
   Code2,
   Eye,
   FolderOpen,
+  GitCompare,
   Heading2,
   Italic,
   Link2,
@@ -22,6 +23,7 @@ import {
   X,
 } from "lucide-react";
 import { useWikiAuthor } from "@/lib/client-prefs";
+import { computeLineDiff } from "@/lib/diff";
 import { wikiHref } from "@/lib/wiki-utils";
 import { NamumarkContent } from "./NamumarkContent";
 
@@ -33,7 +35,7 @@ interface WikiEditorProps {
   isNewDocument?: boolean;
 }
 
-type ViewMode = "split" | "edit" | "preview";
+type ViewMode = "split" | "edit" | "preview" | "diff";
 
 function getDraftStorageKey(title: string, sectionIndex: number | null): string {
   return `swifitnest-draft:${title}:${sectionIndex ?? "full"}`;
@@ -105,7 +107,7 @@ export function WikiEditor({
 
   // Debounced live Namumark server preview
   useEffect(() => {
-    if (viewMode === "edit") return;
+    if (viewMode === "edit" || viewMode === "diff") return;
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       setPreviewLoading(true);
@@ -232,6 +234,10 @@ export function WikiEditor({
 
   const byteSize = new TextEncoder().encode(content).length;
   const lineCount = content === "" ? 0 : content.split("\n").length;
+  const liveDiff = useMemo(
+    () => (viewMode === "diff" ? computeLineDiff(initialContent, content) : null),
+    [content, initialContent, viewMode],
+  );
 
   return (
     <div>
@@ -404,11 +410,19 @@ export function WikiEditor({
             <Eye size={12} style={{ verticalAlign: "-1px", marginRight: 3 }} />
             미리보기
           </button>
+          <button
+            type="button"
+            className={`editor-mode-tab ${viewMode === "diff" ? "is-active" : ""}`}
+            onClick={() => setViewMode("diff")}
+          >
+            <GitCompare size={12} style={{ verticalAlign: "-1px", marginRight: 3 }} />
+            변경점
+          </button>
         </div>
       </div>
 
       <div className={`editor-workspace ${viewMode === "split" ? "is-split" : ""}`}>
-        {viewMode !== "preview" && (
+        {(viewMode === "split" || viewMode === "edit") && (
           <textarea
             ref={textareaRef}
             id="wiki-editor-textarea"
@@ -424,7 +438,58 @@ export function WikiEditor({
           />
         )}
 
-        {viewMode !== "edit" && (
+        {viewMode === "diff" && liveDiff && (
+          <div className="editor-diff-pane">
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                padding: "10px 14px",
+                borderBottom: "1px solid var(--border)",
+                background: "var(--bg-subtle)",
+                fontSize: "12.5px",
+              }}
+            >
+              <span>저장 전 변경점 비교 (현재 판본 vs 편집 중)</span>
+              <span>
+                <strong style={{ color: "var(--diff-add-text)" }}>+{liveDiff.added}줄</strong> /{" "}
+                <strong style={{ color: "var(--diff-del-text)" }}>-{liveDiff.removed}줄</strong>
+              </span>
+            </div>
+            {liveDiff.added === 0 && liveDiff.removed === 0 ? (
+              <div style={{ padding: "32px 20px", textAlign: "center", color: "var(--text-muted)" }}>
+                원본 대비 변경된 내용이 없습니다.
+              </div>
+            ) : (
+              <div style={{ overflowX: "auto" }}>
+                <table className="diff-table" style={{ border: "none", borderRadius: 0 }}>
+                  <tbody>
+                    {liveDiff.lines.map((line, idx) => {
+                      const rowClass =
+                        line.type === "add"
+                          ? "diff-row-add"
+                          : line.type === "remove"
+                            ? "diff-row-remove"
+                            : "";
+                      const sign = line.type === "add" ? "+" : line.type === "remove" ? "-" : " ";
+                      return (
+                        <tr key={idx} className={rowClass}>
+                          <td className="diff-line-num">{line.oldLineNumber ?? ""}</td>
+                          <td className="diff-line-num">{line.newLineNumber ?? ""}</td>
+                          <td className="diff-line-sign">{sign}</td>
+                          <td className="diff-line-code">{line.content || " "}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+
+        {(viewMode === "split" || viewMode === "preview") && (
           <div className="editor-preview-pane" aria-live="polite">
             <div
               style={{
