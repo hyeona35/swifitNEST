@@ -6,6 +6,7 @@ function extractCleanExcerpt(content: string): string {
   const cleaned = content
     .replace(/^#(?:redirect|넘겨주기)\s+.+$/gim, "")
     .replace(/\[\[분류:[^\]]+\]\]/g, "")
+    .replace(/^\[include\([^\n]+\)\]\s*$/gim, "")
     .replace(/\[include\([^)]*\)\]/gi, "")
     .replace(/\[(?:목차|tableofcontents|각주|footnote|clearfix|br)\]/gi, " ")
     .replace(/\[\*[^\]]*\]/g, "")
