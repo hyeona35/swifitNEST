@@ -101,7 +101,25 @@ const x = 1 < 2;
     expect(res.html).toContain("<strong>강조</strong>");
     expect(res.html).toContain("color: red; padding: 8px");
     expect(res.html).not.toContain("javascript:evil");
-    expect(res.html).toContain("const x = 1 &lt; 2;");
+    expect(res.html).toContain("nm-tok-keyword");
+    expect(res.html).toContain("nm-code-copy");
+    expect(res.html).toContain("&lt;");
+  });
+
+  it("renders KaTeX math via <math> tag and [math(...)] macro", () => {
+    const res = renderNamumark("인라인 <math>E = mc^2</math> 및 매크로 [math(\\frac{a}{b})]");
+    expect(res.html).toContain('class="nm-math"');
+    expect(res.html).toContain("katex");
+  });
+
+  it("supports [anchor(name)] and [pagecount(namespace)] macros", () => {
+    const res = renderNamumark("[anchor(custom-spot)] 총 [pagecount]개 중 틀 [pagecount(틀)]개", {
+      pageCount: 12,
+      getNamespaceCount: (ns) => (ns === "틀" ? 3 : 0),
+    });
+    expect(res.html).toContain('<span id="custom-spot" class="nm-anchor"></span>');
+    expect(res.html).toContain("12");
+    expect(res.html).toContain("3");
   });
 
   it("supports [include(...)] transclusion with parameter substitution and cycle guard", () => {

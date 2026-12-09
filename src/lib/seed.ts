@@ -139,8 +139,10 @@ console.log(result.html);
 
  * 날짜/시각: {{{[date]}}} → [date], {{{[datetime]}}} → [datetime]
  * 디데이 / 만 나이: {{{[dday(2024-01-01)]}}} → [dday(2024-01-01)], {{{[age(2000-01-01)]}}} → [age(2000-01-01)]세
- * 문서 수: {{{[pagecount]}}} → [pagecount]개
+ * 문서 수: {{{[pagecount]}}} → [pagecount]개 (일반 문서: [pagecount(문서)]개)
+ * 수식 (KaTeX): {{{<math>E = mc^2</math>}}} → <math>E = mc^2</math>, {{{[math(\int_0^\infty e^{-x^2}\,dx = \frac{\sqrt{\pi}}{2})]}}} → [math(\int_0^\infty e^{-x^2}\,dx = \frac{\sqrt{\pi}}{2})]
  * 루비 주석: {{{[ruby(漢字, ruby=한자)]}}} → [ruby(漢字, ruby=한자)]
+ * 사용자 정의 앵커: {{{[anchor(별도위치)]}}} [anchor(별도위치)] → [[#별도위치|앵커로 이동]]
  * 틀 포함: {{{[include(틀:안내, 제목=..., 내용=...)]}}}
 `,
   },

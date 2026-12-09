@@ -26,6 +26,22 @@ export function NamumarkContent({ html }: NamumarkContentProps) {
       const target = e.target as HTMLElement | null;
       if (!target) return;
 
+      // 0. Code block copy button
+      const copyBtn = target.closest<HTMLButtonElement>("button.nm-code-copy");
+      if (copyBtn) {
+        const rawCode = copyBtn.dataset.copyCode ?? "";
+        void navigator.clipboard?.writeText(rawCode).then(() => {
+          const prev = copyBtn.textContent;
+          copyBtn.textContent = "복사됨 ✓";
+          copyBtn.classList.add("is-copied");
+          setTimeout(() => {
+            copyBtn.textContent = prev || "복사";
+            copyBtn.classList.remove("is-copied");
+          }, 1600);
+        });
+        return;
+      }
+
       // 1. Footnote reference click -> show interactive popover instead of abrupt scroll
       const fnLink = target.closest<HTMLAnchorElement>("a.nm-fn-ref");
       if (fnLink) {

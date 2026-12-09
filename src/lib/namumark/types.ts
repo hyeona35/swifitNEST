@@ -24,6 +24,8 @@ export interface NamumarkOptions {
   resolveInclude?: (title: string) => string | null;
   /** Total document count for [pagecount] macro */
   pageCount?: number;
+  /** Optional namespace-scoped count resolver for [pagecount(namespace)] */
+  getNamespaceCount?: (namespace: string) => number;
   /** Whether to show [편집] links on headings */
   showSectionEdit?: boolean;
   /** Internal recursion depth for include protection */

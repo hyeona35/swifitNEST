@@ -1007,7 +1007,104 @@ html[data-theme="dark"] .nm-dual-bg {
   overflow-x: auto;
   font-family: var(--font-mono);
   font-size: 13px;
-  line-height: 1.6;
+  line-height: 1.62;
+}
+
+.nm-code-copy {
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  border-radius: 5px;
+  padding: 2px 9px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.nm-code-copy:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.nm-code-copy.is-copied {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #ffffff;
+}
+
+/* Syntax Highlighting Tokens */
+.nm-tok-keyword {
+  color: #c2255c;
+  font-weight: 600;
+}
+
+.nm-tok-string {
+  color: #0b7285;
+}
+
+.nm-tok-number {
+  color: #d9480f;
+}
+
+.nm-tok-comment {
+  color: #7c8d9b;
+  font-style: italic;
+}
+
+.nm-tok-type {
+  color: #2b6cb0;
+}
+
+.nm-tok-fn {
+  color: #0f766e;
+}
+
+.nm-tok-key {
+  color: #1864ab;
+}
+
+html[data-theme="dark"] .nm-tok-keyword {
+  color: #f783ac;
+}
+
+html[data-theme="dark"] .nm-tok-string {
+  color: #6ee7b7;
+}
+
+html[data-theme="dark"] .nm-tok-number {
+  color: #fbbf24;
+}
+
+html[data-theme="dark"] .nm-tok-comment {
+  color: #6b7d8d;
+}
+
+html[data-theme="dark"] .nm-tok-type {
+  color: #7dd3fc;
+}
+
+html[data-theme="dark"] .nm-tok-fn {
+  color: #5eead4;
+}
+
+html[data-theme="dark"] .nm-tok-key {
+  color: #93c5fd;
+}
+
+/* KaTeX Math */
+.nm-math {
+  display: inline-block;
+  vertical-align: middle;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 1px 2px;
+}
+
+.nm-anchor {
+  scroll-margin-top: 84px;
 }
 
 /* Lists */

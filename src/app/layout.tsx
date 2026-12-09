@@ -4,6 +4,7 @@ import Link from "next/link";
 import { WikiHeader } from "@/components/WikiHeader";
 import { WikiSidebar } from "@/components/WikiSidebar";
 import { wikiHref, WIKI_ENGINE_NAME, WIKI_NAME } from "@/lib/wiki-utils";
+import "katex/dist/katex.min.css";
 import "./globals.css";
 
 const notoSansKr = Noto_Sans_KR({

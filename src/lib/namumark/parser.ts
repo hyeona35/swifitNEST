@@ -1,4 +1,6 @@
+import katex from "katex";
 import { encodeWikiTitle, normalizeTitle, wikiHref } from "@/lib/wiki-utils";
+import { highlightCode } from "./highlight";
 import {
   escapeAttr,
   escapeHtml,
@@ -513,8 +515,9 @@ export class NamumarkParser {
     if (syntaxMatch) {
       const lang = (syntaxMatch[1] || "text").toLowerCase();
       const code = (syntaxMatch[2] || "").replace(/^\n/, "").replace(/\n$/, "");
+      const highlighted = highlightCode(code, lang);
       return {
-        html: `<div class="nm-code-block"><div class="nm-code-header"><span class="nm-code-lang">${escapeHtml(lang)}</span></div><pre class="nm-code-pre"><code class="language-${escapeAttr(lang)}">${escapeHtml(code)}</code></pre></div>`,
+        html: `<div class="nm-code-block"><div class="nm-code-header"><span class="nm-code-lang">${escapeHtml(lang)}</span><button type="button" class="nm-code-copy" data-copy-code="${escapeAttr(code)}">복사</button></div><pre class="nm-code-pre"><code class="language-${escapeAttr(lang)}">${highlighted}</code></pre></div>`,
         nextIndex,
       };
     }
@@ -980,6 +983,18 @@ export class NamumarkParser {
         }
       }
 
+      // Inline <math>...</math> LaTeX expression
+      if (text.slice(i, i + 6).toLowerCase() === "<math>") {
+        const lowerRest = text.slice(i + 6).toLowerCase();
+        const closeRel = lowerRest.indexOf("</math>");
+        if (closeRel !== -1) {
+          const tex = text.slice(i + 6, i + 6 + closeRel).trim();
+          out += this.renderMath(tex);
+          i = i + 6 + closeRel + 7;
+          continue;
+        }
+      }
+
       // Links [[...]]
       if (text.startsWith("[[", i)) {
         const end = this.findClosingDoubleBracket(text, i + 2);
@@ -1349,6 +1364,31 @@ export class NamumarkParser {
       return `<span class="nm-macro-pagecount">${count.toLocaleString("ko-KR")}</span>`;
     }
 
+    // [pagecount(namespace)]
+    const pageCountNsMatch = /^pagecount\(([^)]+)\)$/i.exec(trimmed);
+    if (pageCountNsMatch) {
+      const ns = pageCountNsMatch[1].trim();
+      const count = this.options.getNamespaceCount
+        ? this.options.getNamespaceCount(ns)
+        : (this.options.pageCount ?? 0);
+      return `<span class="nm-macro-pagecount">${count.toLocaleString("ko-KR")}</span>`;
+    }
+
+    // [math(LaTeX)]
+    const mathMatch = /^math\(([\s\S]+)\)$/i.exec(trimmed);
+    if (mathMatch) {
+      return this.renderMath(mathMatch[1].trim());
+    }
+
+    // [anchor(name)]
+    const anchorMatch = /^anchor\(([^)]+)\)$/i.exec(trimmed);
+    if (anchorMatch) {
+      const name = anchorMatch[1].trim();
+      if (name) {
+        return `<span id="${escapeAttr(name)}" class="nm-anchor"></span>`;
+      }
+    }
+
     // [age(YYYY-MM-DD)]
     const ageMatch = /^age\(([^)]+)\)$/i.exec(trimmed);
     if (ageMatch) {
@@ -1398,6 +1438,21 @@ export class NamumarkParser {
     }
 
     return null;
+  }
+
+  private renderMath(tex: string): string {
+    if (!tex) return "";
+    try {
+      const rendered = katex.renderToString(tex, {
+        throwOnError: false,
+        strict: false,
+        trust: false,
+        maxExpand: 200,
+      });
+      return `<span class="nm-math">${rendered}</span>`;
+    } catch {
+      return `<code class="nm-inline-code">${escapeHtml(tex)}</code>`;
+    }
   }
 
   private renderInclude(argsRaw: string): string {

@@ -677,6 +677,14 @@ export function updateDiscussionStatus(discussionId: number, status: "open" | "c
   return getDiscussionWithComments(discussionId)?.discussion ?? null;
 }
 
+export function getDocumentCountByNamespace(namespace: string): number {
+  const db = getDb();
+  const row = db
+    .prepare("SELECT COUNT(*) as cnt FROM documents WHERE is_deleted = 0 AND namespace = ?")
+    .get(namespace) as { cnt: number };
+  return row.cnt;
+}
+
 export function renderWikiDocument(
   title: string,
   content: string,
@@ -689,6 +697,7 @@ export function renderWikiDocument(
     documentTitle: title,
     existingTitles,
     pageCount,
+    getNamespaceCount: (ns) => getDocumentCountByNamespace(ns),
     showSectionEdit: opts.showSectionEdit ?? true,
     resolveInclude: (incTitle) => {
       const doc = getDocument(incTitle);
