@@ -7,6 +7,7 @@ import {
   FilePlus2,
   History,
   Link2,
+  Lock,
   MessageSquare,
 } from "lucide-react";
 import {
@@ -25,6 +26,7 @@ import {
   wikiHref,
 } from "@/lib/wiki-utils";
 import { DocumentDeleteButton } from "./DocumentDeleteButton";
+import { DocumentLockButton } from "./DocumentLockButton";
 import { DocumentStarButton } from "./DocumentStarButton";
 import { NamumarkContent } from "./NamumarkContent";
 import { ReaderFloatingDock } from "./ReaderFloatingDock";
@@ -162,11 +164,24 @@ export function WikiDocumentView({
                 <ArrowRightLeft size={14} />
                 <span>이동</span>
               </Link>
+              <DocumentLockButton title={title} isLocked={Boolean(doc.is_locked)} />
               <DocumentDeleteButton title={title} />
             </>
           )}
         </div>
       </header>
+
+      {doc && doc.is_locked === 1 && (
+        <div className="wiki-banner wiki-banner-warn">
+          <span style={{ display: "inline-flex", alignItems: "center", gap: "7px" }}>
+            <Lock size={14} />
+            <span>
+              <strong>편집 보호됨</strong>
+              {doc.lock_reason ? ` — ${doc.lock_reason}` : ""}
+            </span>
+          </span>
+        </div>
+      )}
 
       {redirectedFrom && (
         <div className="wiki-banner wiki-banner-info">

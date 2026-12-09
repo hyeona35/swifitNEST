@@ -64,6 +64,15 @@ export default async function EditDocumentPage({ params, searchParams }: PagePro
         </div>
       </header>
 
+      {activeDoc && activeDoc.is_locked === 1 && (
+        <div className="wiki-banner wiki-banner-error">
+          <span>
+            이 문서는 현재 <strong>편집 보호(잠금)</strong> 상태입니다.
+            {activeDoc.lock_reason ? ` (사유: ${activeDoc.lock_reason})` : ""} 문서 페이지에서 잠금을 해제한 뒤 저장할 수 있습니다.
+          </span>
+        </div>
+      )}
+
       <WikiEditor
         title={title}
         initialContent={initialContent}

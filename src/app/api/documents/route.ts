@@ -59,7 +59,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ document: saved }, { status: 200 });
   } catch (err) {
     const message = err instanceof Error ? err.message : "문서 저장 중 오류가 발생했습니다.";
-    const status = message.includes("편집 충돌") ? 409 : 400;
+    const status = message.includes("편집 보호") ? 403 : message.includes("편집 충돌") ? 409 : 400;
     return NextResponse.json({ error: message }, { status });
   }
 }
@@ -82,6 +82,7 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ document: deleted });
   } catch (err) {
     const message = err instanceof Error ? err.message : "문서 삭제 중 오류가 발생했습니다.";
-    return NextResponse.json({ error: message }, { status: 400 });
+    const status = message.includes("편집 보호") ? 403 : 400;
+    return NextResponse.json({ error: message }, { status });
   }
 }

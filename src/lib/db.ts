@@ -13,6 +13,8 @@ export interface WikiDocument {
   content: string;
   revision: number;
   is_deleted: number;
+  is_locked: number;
+  lock_reason: string | null;
   redirect_target: string | null;
   created_at: string;
   updated_at: string;
@@ -88,6 +90,8 @@ function initSchema(db: DatabaseSync) {
       content TEXT NOT NULL DEFAULT '',
       revision INTEGER NOT NULL DEFAULT 1,
       is_deleted INTEGER NOT NULL DEFAULT 0,
+      is_locked INTEGER NOT NULL DEFAULT 0,
+      lock_reason TEXT,
       redirect_target TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
@@ -153,6 +157,16 @@ function initSchema(db: DatabaseSync) {
 
     CREATE INDEX IF NOT EXISTS idx_comments_disc ON discussion_comments(discussion_id, comment_number ASC);
   `);
+
+  // Safe migration for existing SQLite databases created before document lock support
+  const cols = db.prepare("PRAGMA table_info(documents)").all() as { name: string }[];
+  const colNames = new Set(cols.map((c) => c.name));
+  if (!colNames.has("is_locked")) {
+    db.exec("ALTER TABLE documents ADD COLUMN is_locked INTEGER NOT NULL DEFAULT 0");
+  }
+  if (!colNames.has("lock_reason")) {
+    db.exec("ALTER TABLE documents ADD COLUMN lock_reason TEXT");
+  }
 }
 
 function seedIfEmpty(db: DatabaseSync) {
@@ -255,6 +269,12 @@ function saveDocumentInternal(db: DatabaseSync, input: SaveDocumentInput): WikiD
   const existingRow = db.prepare("SELECT * FROM documents WHERE title = ?").get(title);
   const existing = existingRow ? toPlain<WikiDocument>(existingRow) : null;
 
+  if (existing && !existing.is_deleted && existing.is_locked) {
+    throw new Error(
+      `편집 보호(잠금) 상태인 문서입니다.${existing.lock_reason ? ` (사유: ${existing.lock_reason})` : ""}`,
+    );
+  }
+
   if (
     existing &&
     input.baseRevision !== undefined &&
@@ -318,6 +338,11 @@ export function deleteDocument(titleRaw: string, author = "익명", summary = "�
   if (!existingRow) return null;
   const existing = toPlain<WikiDocument>(existingRow);
   if (existing.is_deleted) return existing;
+  if (existing.is_locked) {
+    throw new Error(
+      `편집 보호(잠금) 상태인 문서는 삭제할 수 없습니다.${existing.lock_reason ? ` (사유: ${existing.lock_reason})` : ""}`,
+    );
+  }
 
   const now = new Date().toISOString();
   const nextRev = existing.revision + 1;
@@ -712,6 +737,11 @@ export function moveDocument(input: MoveDocumentInput): WikiDocument {
     throw new Error(`"${fromTitle}" 문서를 찾을 수 없습니다.`);
   }
   const source = toPlain<WikiDocument>(sourceRow);
+  if (source.is_locked) {
+    throw new Error(
+      `편집 보호(잠금) 상태인 문서는 이동할 수 없습니다.${source.lock_reason ? ` (사유: ${source.lock_reason})` : ""}`,
+    );
+  }
 
   const targetRow = db.prepare("SELECT * FROM documents WHERE title = ?").get(toTitle);
   const target = targetRow ? toPlain<WikiDocument>(targetRow) : null;
@@ -900,6 +930,132 @@ export function getAuthorContributions(authorRaw: string, limit = 60): AuthorCon
     revisions: toPlainList<WikiRevision>(revRows),
     discussions: toPlainList(discRows),
   };
+}
+
+export function setDocumentLock(
+  titleRaw: string,
+  locked: boolean,
+  reason?: string | null,
+): WikiDocument {
+  const db = getDb();
+  const title = normalizeTitle(titleRaw);
+  const existingRow = db.prepare("SELECT * FROM documents WHERE title = ? AND is_deleted = 0").get(title);
+  if (!existingRow) {
+    throw new Error(`"${title}" 문서를 찾을 수 없습니다.`);
+  }
+  const lockVal = locked ? 1 : 0;
+  const cleanReason = locked ? (reason?.trim() || "편집 보호됨") : null;
+  db.prepare("UPDATE documents SET is_locked = ?, lock_reason = ? WHERE title = ?").run(
+    lockVal,
+    cleanReason,
+    title,
+  );
+  const updated = db.prepare("SELECT * FROM documents WHERE title = ?").get(title);
+  return toPlain<WikiDocument>(updated);
+}
+
+export interface WikiStats {
+  totalDocuments: number;
+  totalRevisions: number;
+  totalDiscussions: number;
+  openDiscussions: number;
+  totalCategories: number;
+  lockedDocuments: number;
+  totalBytes: number;
+  namespaceBreakdown: { namespace: string; count: number }[];
+  topContributors: { author: string; edits: number; netBytes: number }[];
+  largestDocuments: { title: string; byteLength: number; revision: number }[];
+}
+
+export function getWikiStats(): WikiStats {
+  const db = getDb();
+
+  const docAgg = db
+    .prepare(
+      `SELECT COUNT(*) as totalDocuments,
+              SUM(CASE WHEN is_locked = 1 THEN 1 ELSE 0 END) as lockedDocuments,
+              COALESCE(SUM(LENGTH(CAST(content AS BLOB))), 0) as totalBytes
+       FROM documents
+       WHERE is_deleted = 0`,
+    )
+    .get() as { totalDocuments: number; lockedDocuments: number | null; totalBytes: number };
+
+  const revAgg = db.prepare("SELECT COUNT(*) as cnt FROM revisions").get() as { cnt: number };
+  const discAgg = db
+    .prepare(
+      `SELECT COUNT(*) as total,
+              SUM(CASE WHEN status = 'open' THEN 1 ELSE 0 END) as openCnt
+       FROM discussions`,
+    )
+    .get() as { total: number; openCnt: number | null };
+
+  const catAgg = db
+    .prepare(
+      `SELECT COUNT(DISTINCT c.category_name) as cnt
+       FROM document_categories c
+       JOIN documents d ON d.title = c.document_title
+       WHERE d.is_deleted = 0`,
+    )
+    .get() as { cnt: number };
+
+  const nsRows = db
+    .prepare(
+      `SELECT namespace, COUNT(*) as count
+       FROM documents
+       WHERE is_deleted = 0
+       GROUP BY namespace
+       ORDER BY count DESC, namespace ASC`,
+    )
+    .all();
+
+  const contribRows = db
+    .prepare(
+      `SELECT author, COUNT(*) as edits, COALESCE(SUM(byte_diff), 0) as netBytes
+       FROM revisions
+       GROUP BY author
+       ORDER BY edits DESC, netBytes DESC
+       LIMIT 10`,
+    )
+    .all();
+
+  const largestRows = db
+    .prepare(
+      `SELECT title, LENGTH(CAST(content AS BLOB)) as byteLength, revision
+       FROM documents
+       WHERE is_deleted = 0 AND redirect_target IS NULL
+       ORDER BY byteLength DESC
+       LIMIT 10`,
+    )
+    .all();
+
+  return {
+    totalDocuments: docAgg.totalDocuments,
+    totalRevisions: revAgg.cnt,
+    totalDiscussions: discAgg.total,
+    openDiscussions: discAgg.openCnt ?? 0,
+    totalCategories: catAgg.cnt,
+    lockedDocuments: docAgg.lockedDocuments ?? 0,
+    totalBytes: docAgg.totalBytes,
+    namespaceBreakdown: toPlainList(nsRows),
+    topContributors: toPlainList(contribRows),
+    largestDocuments: toPlainList(largestRows),
+  };
+}
+
+export function exportAllDocuments(): Pick<
+  WikiDocument,
+  "title" | "namespace" | "content" | "revision" | "is_locked" | "lock_reason" | "created_at" | "updated_at"
+>[] {
+  const db = getDb();
+  const rows = db
+    .prepare(
+      `SELECT title, namespace, content, revision, is_locked, lock_reason, created_at, updated_at
+       FROM documents
+       WHERE is_deleted = 0
+       ORDER BY title ASC`,
+    )
+    .all();
+  return toPlainList(rows);
 }
 
 export function resetDbForTesting() {

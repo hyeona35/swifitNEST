@@ -11,10 +11,12 @@ import {
   getRevisions,
   getUncategorizedPages,
   getWantedPages,
+  getWikiStats,
   moveDocument,
   resetDbForTesting,
   revertDocument,
   saveDocument,
+  setDocumentLock,
 } from "../db";
 
 describe("Wiki SQLite DB Layer", () => {
@@ -146,5 +148,34 @@ describe("Wiki SQLite DB Layer", () => {
     expect(contrib.uniqueDocuments).toBe(2);
     expect(contrib.netBytes).toBeGreaterThan(0);
     expect(contrib.discussions).toHaveLength(1);
+  });
+
+  it("enforces document lock protection and computes wiki stats", () => {
+    saveDocument({
+      title: "보호문서",
+      content: "중요한 내용",
+      author: "관리자",
+    });
+
+    const locked = setDocumentLock("보호문서", true, "훼손 방지");
+    expect(locked.is_locked).toBe(1);
+    expect(locked.lock_reason).toBe("훼손 방지");
+
+    expect(() =>
+      saveDocument({ title: "보호문서", content: "반달 시도" }),
+    ).toThrow(/편집 보호/);
+
+    expect(() => deleteDocument("보호문서")).toThrow(/편집 보호/);
+    expect(() => moveDocument({ fromTitle: "보호문서", toTitle: "다른이름" })).toThrow(/편집 보호/);
+
+    const stats = getWikiStats();
+    expect(stats.totalDocuments).toBeGreaterThanOrEqual(1);
+    expect(stats.lockedDocuments).toBe(1);
+    expect(stats.topContributors.length).toBeGreaterThan(0);
+
+    const unlocked = setDocumentLock("보호문서", false);
+    expect(unlocked.is_locked).toBe(0);
+    const updated = saveDocument({ title: "보호문서", content: "해제 후 정상 수정" });
+    expect(updated.revision).toBe(2);
   });
 });

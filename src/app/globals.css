@@ -2141,6 +2141,52 @@ html[data-theme="dark"] .doc-tool-btn.is-starred {
   color: var(--text-muted);
 }
 
+/* Namespace Distribution Bar Chart */
+.ns-bar-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ns-bar-row {
+  display: grid;
+  grid-template-columns: 96px 1fr 56px;
+  align-items: center;
+  gap: 12px;
+  font-size: 13.5px;
+}
+
+.ns-bar-label {
+  font-weight: 600;
+  color: var(--text-primary);
+  text-align: right;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ns-bar-track {
+  height: 12px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.ns-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 0.35s ease;
+}
+
+.ns-bar-count {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  text-align: right;
+}
+
 /* Clean Encyclopedia Print Stylesheet */
 @media print {
   .wiki-header,

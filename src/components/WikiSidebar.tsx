@@ -73,6 +73,8 @@ export function WikiSidebar() {
           </Link>
         </div>
         <div className="wiki-side-special-links">
+          <Link href="/bookmarks">관심 문서</Link>
+          <Link href="/stats">통계 · 백업</Link>
           <Link href="/wanted">작성 필요</Link>
           <Link href="/orphaned">고립 문서</Link>
           <Link href="/uncategorized">분류 없음</Link>
