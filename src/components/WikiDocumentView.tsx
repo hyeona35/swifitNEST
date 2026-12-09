@@ -25,6 +25,7 @@ import {
   wikiHref,
 } from "@/lib/wiki-utils";
 import { DocumentDeleteButton } from "./DocumentDeleteButton";
+import { DocumentStarButton } from "./DocumentStarButton";
 import { NamumarkContent } from "./NamumarkContent";
 import { ReaderFloatingDock } from "./ReaderFloatingDock";
 
@@ -130,6 +131,7 @@ export function WikiDocumentView({
             <FileEdit size={14} />
             <span>{doc ? "편집" : "새 문서 작성"}</span>
           </Link>
+          <DocumentStarButton title={title} />
           <Link href={wikiHref(title, "/discuss")} className="doc-tool-btn" id="doc-discuss-btn">
             <MessageSquare size={14} />
             <span>토론</span>

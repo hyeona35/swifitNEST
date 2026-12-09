@@ -6,15 +6,18 @@ import { useRouter } from "next/navigation";
 import {
   ArrowRight,
   Clock,
+  Command,
   FileStack,
   MessageSquare,
   Moon,
   Search,
   Shuffle,
+  Star,
   Sun,
 } from "lucide-react";
 import { useWikiTheme } from "@/lib/client-prefs";
 import { wikiHref, WIKI_NAME } from "@/lib/wiki-utils";
+import { CommandPalette } from "./CommandPalette";
 
 interface SearchSuggestion {
   title: string;
@@ -28,11 +31,12 @@ export function WikiHeader() {
   const [suggestions, setSuggestions] = useState<SearchSuggestion[]>([]);
   const [openDropdown, setOpenDropdown] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const { theme, toggleTheme } = useWikiTheme();
   const wrapRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // Global keyboard shortcut: '/' or Cmd/Ctrl+K focuses search
+  // Global keyboard shortcuts: Cmd/Ctrl+K opens Command Palette, '/' focuses header search
   useEffect(() => {
     function onGlobalKeyDown(e: KeyboardEvent) {
       const target = e.target as HTMLElement | null;
@@ -45,8 +49,7 @@ export function WikiHeader() {
 
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        inputRef.current?.focus();
-        inputRef.current?.select();
+        setPaletteOpen((prev) => !prev);
         return;
       }
 
@@ -250,6 +253,26 @@ export function WikiHeader() {
           )}
         </div>
 
+        <Link
+          href="/bookmarks"
+          className="wiki-icon-btn"
+          title="관심 문서 · 최근 열람"
+          aria-label="관심 문서"
+        >
+          <Star size={16} />
+        </Link>
+
+        <button
+          type="button"
+          id="cmdk-open-btn"
+          className="wiki-icon-btn"
+          onClick={() => setPaletteOpen(true)}
+          title="빠른 명령 팔레트 (Ctrl/⌘+K)"
+          aria-label="빠른 명령 팔레트"
+        >
+          <Command size={16} />
+        </button>
+
         <button
           type="button"
           id="theme-toggle-btn"
@@ -261,6 +284,7 @@ export function WikiHeader() {
           {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
         </button>
       </div>
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
     </header>
   );
 }
