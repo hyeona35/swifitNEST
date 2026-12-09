@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Lock, Unlock } from "lucide-react";
+import { showToast } from "@/lib/toast";
 
 interface DocumentLockButtonProps {
   title: string;
@@ -36,9 +37,13 @@ export function DocumentLockButton({ title, isLocked }: DocumentLockButtonProps)
       });
       if (!res.ok) {
         const data = (await res.json().catch(() => ({}))) as { error?: string };
-        window.alert(data.error || "보호 상태 변경에 실패했습니다.");
+        showToast(data.error || "보호 상태 변경에 실패했습니다.", "error");
         return;
       }
+      showToast(
+        !isLocked ? `"${title}" 문서가 편집 보호되었습니다.` : `"${title}" 문서의 편집 보호가 해제되었습니다.`,
+        "success",
+      );
       router.refresh();
     } finally {
       setBusy(false);

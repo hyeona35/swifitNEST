@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Trash2 } from "lucide-react";
+import { showToast } from "@/lib/toast";
 
 interface DocumentDeleteButtonProps {
   title: string;
@@ -31,9 +32,10 @@ export function DocumentDeleteButton({ title }: DocumentDeleteButtonProps) {
       });
       if (!res.ok) {
         const data = (await res.json().catch(() => ({}))) as { error?: string };
-        window.alert(data.error || "삭제에 실패했습니다.");
+        showToast(data.error || "삭제에 실패했습니다.", "error");
         return;
       }
+      showToast(`"${title}" 문서가 삭제되었습니다.`, "info");
       router.refresh();
     } finally {
       setDeleting(false);

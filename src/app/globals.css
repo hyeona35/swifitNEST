@@ -2187,6 +2187,77 @@ html[data-theme="dark"] .doc-tool-btn.is-starred {
   text-align: right;
 }
 
+/* Global Toast Notifications */
+.toast-stack {
+  position: fixed;
+  left: 20px;
+  bottom: 22px;
+  z-index: 160;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: min(380px, calc(100vw - 40px));
+}
+
+.toast-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 11px 13px;
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-popover);
+  font-size: 13.5px;
+  color: var(--text-primary);
+  animation: nmPopoverIn 0.16s ease-out;
+}
+
+.toast-success {
+  border-color: var(--accent-border);
+}
+
+.toast-success .toast-icon {
+  color: var(--accent);
+}
+
+.toast-error {
+  border-color: rgba(207, 53, 53, 0.45);
+}
+
+.toast-error .toast-icon {
+  color: var(--danger);
+}
+
+.toast-info .toast-icon {
+  color: var(--link);
+}
+
+.toast-icon {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.toast-msg {
+  flex: 1;
+  line-height: 1.4;
+}
+
+.toast-close {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 2px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.toast-close:hover {
+  color: var(--text-primary);
+}
+
 /* Clean Encyclopedia Print Stylesheet */
 @media print {
   .wiki-header,
@@ -2196,7 +2267,8 @@ html[data-theme="dark"] .doc-tool-btn.is-starred {
   .nm-section-edit,
   .nm-section-controls,
   .nm-code-copy,
-  .reader-dock {
+  .reader-dock,
+  .toast-stack {
     display: none !important;
   }
 

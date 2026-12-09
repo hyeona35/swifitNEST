@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  BarChart3,
   Clock,
   FilePlus2,
   FileStack,
@@ -142,6 +143,14 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
         group: "빠른 이동",
         icon: <Star size={15} />,
         onSelect: () => go("/bookmarks"),
+      },
+      {
+        id: "cmd-stats",
+        label: "위키 통계 · 백업",
+        sublabel: "전체 통계, 기여자 순위, JSON 백업",
+        group: "빠른 이동",
+        icon: <BarChart3 size={15} />,
+        onSelect: () => go("/stats"),
       },
       {
         id: "cmd-recent",

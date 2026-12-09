@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { JetBrains_Mono, Noto_Sans_KR } from "next/font/google";
 import Link from "next/link";
+import { ToastContainer } from "@/components/ToastContainer";
 import { WikiHeader } from "@/components/WikiHeader";
 import { WikiSidebar } from "@/components/WikiSidebar";
 import { wikiHref, WIKI_ENGINE_NAME, WIKI_NAME } from "@/lib/wiki-utils";
@@ -68,14 +69,16 @@ export default function RootLayout({
             <span>
               <strong>{WIKI_ENGINE_NAME}</strong> · Next.js + Namumark Wiki Engine · Provided by RaonCity
             </span>
-            <div style={{ display: "flex", gap: "14px" }}>
+            <div style={{ display: "flex", gap: "14px", flexWrap: "wrap" }}>
               <Link href={wikiHref("대문")}>대문</Link>
               <Link href={wikiHref("나무마크:문법 도움말")}>나무마크 문법</Link>
               <Link href="/recent">최근 변경</Link>
               <Link href="/recent-discuss">토론</Link>
+              <Link href="/stats">통계 · 백업</Link>
             </div>
           </div>
         </footer>
+        <ToastContainer />
       </body>
     </html>
   );
