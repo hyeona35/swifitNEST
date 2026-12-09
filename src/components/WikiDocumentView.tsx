@@ -83,8 +83,10 @@ export function WikiDocumentView({
   const byteSize = displayContent !== null ? Buffer.byteLength(displayContent, "utf8") : null;
 
   const categoryMembers = isCategoryPage ? getCategoryMembers(name) : [];
+  const subCategories = categoryMembers.filter((m) => m.namespace === "분류");
+  const regularMembers = categoryMembers.filter((m) => m.namespace !== "분류");
   const groupedMembers = new Map<string, { title: string; namespace: string }[]>();
-  for (const member of categoryMembers) {
+  for (const member of regularMembers) {
     const group = getInitialGroup(member.title);
     const list = groupedMembers.get(group) ?? [];
     list.push(member);
@@ -278,16 +280,27 @@ export function WikiDocumentView({
 
       {isCategoryPage && (
         <section style={{ marginTop: rendered ? "28px" : "4px" }}>
-          <h2
-            style={{
-              fontSize: "19px",
-              fontWeight: 700,
-              borderBottom: "1px solid var(--border)",
-              paddingBottom: "8px",
-              marginBottom: "12px",
-            }}
-          >
-            &ldquo;{name}&rdquo; 분류에 속하는 문서 ({categoryMembers.length}개)
+          {subCategories.length > 0 && (
+            <div style={{ marginBottom: "22px" }}>
+              <h2 className="section-sub-heading" style={{ marginTop: 0 }}>
+                하위 분류 ({subCategories.length}개)
+              </h2>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                {subCategories.map((sub) => (
+                  <Link
+                    key={sub.title}
+                    href={wikiHref(sub.title)}
+                    className="doc-category-chip"
+                  >
+                    {sub.title.replace(/^분류:/, "")}
+                  </Link>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <h2 className="section-sub-heading" style={{ marginTop: 0 }}>
+            &ldquo;{name}&rdquo; 분류에 속하는 문서 ({regularMembers.length}개)
           </h2>
 
           {sortedGroups.length > 0 ? (

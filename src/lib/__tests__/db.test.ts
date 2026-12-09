@@ -178,4 +178,16 @@ describe("Wiki SQLite DB Layer", () => {
     const updated = saveDocument({ title: "보호문서", content: "해제 후 정상 수정" });
     expect(updated.revision).toBe(2);
   });
+
+  it("tracks typed backlinks (link, redirect, include) accurately", () => {
+    saveDocument({ title: "대상문서", content: "대상입니다." });
+    saveDocument({ title: "일반참조", content: "[[대상문서]]로 링크합니다." });
+    saveDocument({ title: "넘겨주기문서", content: "#redirect 대상문서" });
+    saveDocument({ title: "틀포함문서", content: "[include(대상문서)]" });
+
+    expect(getBacklinks("대상문서", "all")).toHaveLength(3);
+    expect(getBacklinks("대상문서", "link").map((b) => b.title)).toEqual(["일반참조"]);
+    expect(getBacklinks("대상문서", "redirect").map((b) => b.title)).toEqual(["넘겨주기문서"]);
+    expect(getBacklinks("대상문서", "include").map((b) => b.title)).toEqual(["틀포함문서"]);
+  });
 });

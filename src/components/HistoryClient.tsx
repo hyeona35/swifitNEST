@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { GitCompare, RotateCcw } from "lucide-react";
 import type { WikiRevision } from "@/lib/db";
 import { authorHref, formatByteDiff, formatDateTime, wikiHref } from "@/lib/wiki-utils";
+import { showToast } from "@/lib/toast";
 
 interface HistoryClientProps {
   title: string;
@@ -25,8 +26,11 @@ export function HistoryClient({ title, revisions }: HistoryClientProps) {
   }
 
   async function handleRevert(targetRevision: number) {
-    const ok = window.confirm(`정말 r${targetRevision} 판본으로 되돌리시겠습니까?`);
-    if (!ok) return;
+    const reason = window.prompt(
+      `r${targetRevision} 판본으로 되돌리시겠습니까?\n되돌리기 사유를 입력해 주세요:`,
+      `r${targetRevision} 판본으로 되돌림`,
+    );
+    if (reason === null) return;
 
     setRevertingRev(targetRevision);
     try {
@@ -39,13 +43,19 @@ export function HistoryClient({ title, revisions }: HistoryClientProps) {
       const res = await fetch("/api/documents/revert", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title, revision: targetRevision, author }),
+        body: JSON.stringify({
+          title,
+          revision: targetRevision,
+          author,
+          summary: reason.trim(),
+        }),
       });
       if (!res.ok) {
         const data = (await res.json().catch(() => ({}))) as { error?: string };
-        window.alert(data.error || "되돌리기에 실패했습니다.");
+        showToast(data.error || "되돌리기에 실패했습니다.", "error");
         return;
       }
+      showToast(`r${targetRevision} 판본으로 되돌렸습니다.`, "success");
       router.push(wikiHref(title));
       router.refresh();
     } finally {
@@ -155,7 +165,13 @@ export function HistoryClient({ title, revisions }: HistoryClientProps) {
                     {formatDateTime(rev.created_at)}
                   </td>
                   <td>
-                    <div style={{ display: "flex", gap: "6px" }}>
+                    <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                      <Link
+                        href={`${wikiHref(title, "/raw")}?rev=${rev.revision}`}
+                        className="btn btn-sm"
+                      >
+                        원본
+                      </Link>
                       {rev.revision > 1 && (
                         <Link
                           href={`${wikiHref(title, "/diff")}?rev=${rev.revision}&oldrev=${rev.revision - 1}`}

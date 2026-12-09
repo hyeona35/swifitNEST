@@ -121,6 +121,7 @@ function initSchema(db: DatabaseSync) {
     CREATE TABLE IF NOT EXISTS document_links (
       source_title TEXT NOT NULL,
       target_title TEXT NOT NULL,
+      link_type TEXT NOT NULL DEFAULT 'link',
       PRIMARY KEY (source_title, target_title)
     );
 
@@ -159,7 +160,7 @@ function initSchema(db: DatabaseSync) {
     CREATE INDEX IF NOT EXISTS idx_comments_disc ON discussion_comments(discussion_id, comment_number ASC);
   `);
 
-  // Safe migration for existing SQLite databases created before document lock support
+  // Safe migration for existing SQLite databases created before document lock / link_type support
   const cols = db.prepare("PRAGMA table_info(documents)").all() as { name: string }[];
   const colNames = new Set(cols.map((c) => c.name));
   if (!colNames.has("is_locked")) {
@@ -167,6 +168,11 @@ function initSchema(db: DatabaseSync) {
   }
   if (!colNames.has("lock_reason")) {
     db.exec("ALTER TABLE documents ADD COLUMN lock_reason TEXT");
+  }
+  const linkCols = db.prepare("PRAGMA table_info(document_links)").all() as { name: string }[];
+  const linkColNames = new Set(linkCols.map((c) => c.name));
+  if (!linkColNames.has("link_type")) {
+    db.exec("ALTER TABLE document_links ADD COLUMN link_type TEXT NOT NULL DEFAULT 'link'");
   }
 }
 
@@ -225,11 +231,20 @@ function updateDocumentIndexes(db: DatabaseSync, title: string, content: string,
   const meta = extractNamumarkMetadata(content, title);
 
   const insertLink = db.prepare(
-    "INSERT OR IGNORE INTO document_links (source_title, target_title) VALUES (?, ?)",
+    "INSERT OR IGNORE INTO document_links (source_title, target_title, link_type) VALUES (?, ?, ?)",
   );
+  if (meta.redirect && meta.redirect !== title) {
+    insertLink.run(title, meta.redirect, "redirect");
+  }
+  const includeSet = new Set(meta.includes);
+  for (const inc of includeSet) {
+    if (inc && inc !== title) {
+      insertLink.run(title, inc, "include");
+    }
+  }
   for (const target of meta.links) {
     if (target && target !== title) {
-      insertLink.run(title, target);
+      insertLink.run(title, target, "link");
     }
   }
 
@@ -515,19 +530,42 @@ export function getOldestPages(limit = 50): RankedPageItem[] {
   return toPlainList<RankedPageItem>(rows);
 }
 
-export function getBacklinks(targetTitleRaw: string): { title: string; namespace: string }[] {
+export type BacklinkType = "link" | "redirect" | "include";
+
+export interface BacklinkItem {
+  title: string;
+  namespace: string;
+  link_type: BacklinkType;
+}
+
+export function getBacklinks(
+  targetTitleRaw: string,
+  linkType?: BacklinkType | "all",
+): BacklinkItem[] {
   const db = getDb();
   const targetTitle = normalizeTitle(targetTitleRaw);
+  if (linkType && linkType !== "all") {
+    const rows = db
+      .prepare(
+        `SELECT d.title, d.namespace, l.link_type
+         FROM document_links l
+         JOIN documents d ON d.title = l.source_title
+         WHERE l.target_title = ? AND l.link_type = ? AND d.is_deleted = 0
+         ORDER BY d.title ASC`,
+      )
+      .all(targetTitle, linkType);
+    return toPlainList<BacklinkItem>(rows);
+  }
   const rows = db
     .prepare(
-      `SELECT d.title, d.namespace
+      `SELECT d.title, d.namespace, l.link_type
        FROM document_links l
        JOIN documents d ON d.title = l.source_title
        WHERE l.target_title = ? AND d.is_deleted = 0
        ORDER BY d.title ASC`,
     )
     .all(targetTitle);
-  return toPlainList<{ title: string; namespace: string }>(rows);
+  return toPlainList<BacklinkItem>(rows);
 }
 
 export function getCategoryMembers(categoryNameRaw: string): { title: string; namespace: string }[] {
