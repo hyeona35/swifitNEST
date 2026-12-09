@@ -1915,7 +1915,7 @@ html[data-theme="dark"] .nm-table.nm-dual-border .nm-td {
 
 .stat-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 12px;
   margin-bottom: 24px;
 }
@@ -2426,6 +2426,27 @@ html[data-theme="dark"] .doc-tool-btn.is-starred {
   background: var(--bg-surface);
   max-height: 620px;
   overflow-y: auto;
+}
+
+/* Visual Audit Polish */
+.nm-td {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.editor-toolbar {
+  gap: 3px;
+  padding: 7px 9px;
+}
+
+.editor-tool-btn {
+  padding: 4px 7px;
+  font-size: 12px;
+}
+
+.editor-mode-tab {
+  padding: 5px 9px;
+  font-size: 12px;
 }
 
 /* Clean Encyclopedia Print Stylesheet */
