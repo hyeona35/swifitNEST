@@ -137,13 +137,16 @@ console.log(result.html);
  * 항목 B
 }}}
 
- * 날짜/시각: {{{[date]}}} → [date], {{{[datetime]}}} → [datetime]
+ * 날짜/시각: {{{[date]}}} → [date], {{{[datetime]}}} / {{{[now]}}} → [now]
  * 디데이 / 만 나이: {{{[dday(2024-01-01)]}}} → [dday(2024-01-01)], {{{[age(2000-01-01)]}}} → [age(2000-01-01)]세
- * 문서 수: {{{[pagecount]}}} → [pagecount]개 (일반 문서: [pagecount(문서)]개)
+ * 문서 수: {{{[pagecount]}}} → [pagecount]개 (일반 문서: [pagecount(문서)]개, swifitNEST 분류: [pagecount(분류:swifitNEST)]개)
  * 수식 (KaTeX): {{{<math>E = mc^2</math>}}} → <math>E = mc^2</math>, {{{[math(\\int_0^\\infty e^{-x^2}\\,dx = \\frac{\\sqrt{\\pi}}{2})]}}} → [math(\\int_0^\\infty e^{-x^2}\\,dx = \\frac{\\sqrt{\\pi}}{2})]
  * 루비 주석: {{{[ruby(漢字, ruby=한자)]}}} → [ruby(漢字, ruby=한자)]
  * 사용자 정의 앵커: {{{[anchor(별도위치)]}}} [anchor(별도위치)] → [[#별도위치|앵커로 이동]]
- * 틀 포함: {{{[include(틀:안내, 제목=..., 내용=...)]}}}
+ * 스포일러 분류: {{{[[분류:스포일러#blur]]}}} (마우스를 올리면 흐림 해제)
+ * 공백 들여쓰기: 문장 앞에 공백을 넣어 들여쓰기 문단 작성
+ * 틀 포함 & 조건문: {{{[include(틀:안내, 제목=..., 내용=...)]}}}, 틀 내부에서 {{{{{{#!if 조건 ...}}}}}} 및 {{{{{{#!wiki style="..." dark-style="..."}}}}}} 지원
+ * 동영상 & 이미지: {{{[youtube(ID)]}}}, {{{[vimeo(ID)]}}}, {{{[kakaotv(ID)]}}}, {{{[nico(smID)]}}}, {{{[[파일:파일명.png|width=400&align=center]]}}}
 `,
   },
   {
