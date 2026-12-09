@@ -2492,6 +2492,24 @@ html[data-theme="dark"] .nm-wiki-dark-border {
   border-color: var(--nm-wd-border) !important;
 }
 
+.upload-dropzone {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 150px;
+  padding: 20px;
+  border: 2px dashed var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.upload-dropzone:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
 /* Clean Encyclopedia Print Stylesheet */
 @media print {
   .wiki-header,

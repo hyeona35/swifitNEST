@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { hasUploadedFile } from "./files";
 import { extractNamumarkMetadata, renderNamumark } from "./namumark";
 import type { NamumarkResult } from "./namumark";
 import { SEED_DOCUMENTS } from "./seed";
@@ -1167,5 +1168,7 @@ export function renderWikiDocument(
       const doc = getDocument(incTitle);
       return doc ? doc.content : null;
     },
+    resolveFileUrl: (filename) =>
+      hasUploadedFile(filename) ? `/api/files/${encodeURIComponent(filename)}` : null,
   });
 }

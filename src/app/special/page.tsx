@@ -16,6 +16,7 @@ import {
   Shuffle,
   Star,
   Unlink,
+  Upload,
 } from "lucide-react";
 
 export const metadata: Metadata = {
@@ -127,6 +128,12 @@ const SPECIAL_GROUPS: { group: string; items: SpecialLinkItem[] }[] = [
         title: "새 문서 작성",
         desc: "원하는 이름공간에 새 문서를 빠르게 생성",
         icon: <FilePlus2 size={16} />,
+      },
+      {
+        href: "/upload",
+        title: "파일 올리기",
+        desc: "이미지를 업로드하고 [[파일:...]] 문법으로 문서에 삽입",
+        icon: <Upload size={16} />,
       },
       {
         href: "/random",
