@@ -216,16 +216,17 @@ export function WikiDocumentView({
         </div>
       )}
 
-      {rendered && rendered.categories.length > 0 && (
+      {rendered && rendered.categoryRefs.length > 0 && (
         <nav className="doc-category-bar" aria-label="문서 분류">
           <span className="doc-category-label">분류:</span>
-          {rendered.categories.map((cat) => (
+          {rendered.categoryRefs.map((cat) => (
             <Link
-              key={cat}
-              href={wikiHref(`분류:${cat}`)}
-              className="doc-category-chip"
+              key={cat.name}
+              href={wikiHref(`분류:${cat.name}`)}
+              className={`doc-category-chip ${cat.blur ? "is-blur" : ""}`}
+              title={cat.blur ? "스포일러 방지 분류 (마우스를 올리면 표시됩니다)" : undefined}
             >
-              {cat}
+              {cat.name}
             </Link>
           ))}
         </nav>

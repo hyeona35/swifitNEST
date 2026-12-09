@@ -2449,6 +2449,49 @@ html[data-theme="dark"] .doc-tool-btn.is-starred {
   font-size: 12px;
 }
 
+/* Namumark Completeness Styles (#blur, indent, image align, dark-style) */
+.doc-category-chip.is-blur {
+  filter: blur(4.5px);
+  transition: filter 0.18s ease, border-color 0.14s ease, background 0.14s ease;
+}
+
+.doc-category-chip.is-blur:hover,
+.doc-category-chip.is-blur:focus-visible {
+  filter: blur(0);
+}
+
+.nm-indent {
+  margin: 0 0 10px;
+}
+
+.nm-img-align-center {
+  display: block;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.nm-img-align-left {
+  display: block;
+  margin-right: auto;
+}
+
+.nm-img-align-right {
+  display: block;
+  margin-left: auto;
+}
+
+html[data-theme="dark"] .nm-wiki-dark-color {
+  color: var(--nm-wd-color) !important;
+}
+
+html[data-theme="dark"] .nm-wiki-dark-bg {
+  background-color: var(--nm-wd-bg) !important;
+}
+
+html[data-theme="dark"] .nm-wiki-dark-border {
+  border-color: var(--nm-wd-border) !important;
+}
+
 /* Clean Encyclopedia Print Stylesheet */
 @media print {
   .wiki-header,

@@ -154,4 +154,56 @@ const x = 1 < 2;
     const updated = replaceSection(doc, 2, "=== 문단1-1 ===\n수정됨");
     expect(updated).toContain("=== 문단1-1 ===\n수정됨\n== 문단2 ==");
   });
+
+  it("supports [[분류:이름#blur]] spoiler categories and space-indented paragraphs", () => {
+    const res = renderNamumark("[[분류:일반]][[분류:스포일러#blur]]\n 들여쓰기1\n  들여쓰기2");
+    expect(res.categoryRefs).toEqual([
+      { name: "일반", blur: false },
+      { name: "스포일러", blur: true },
+    ]);
+    expect(res.html).toContain('class="nm-indent" style="padding-left: 1.40em"');
+    expect(res.html).toContain('class="nm-indent" style="padding-left: 2.80em"');
+  });
+
+  it("supports #!if template conditionals and #!wiki dark-style", () => {
+    const templates: Record<string, string> = {
+      "틀:조건부": `{{{#!if 상태 == "완료"
+완료됨!
+}}}
+{{{#!if 비고 != null
+비고: @비고@
+}}}
+{{{#!if 상태 == "대기"
+숨겨져야함
+}}}`,
+    };
+    const res = renderNamumark(
+      `[include(틀:조건부, 상태=완료, 비고=정상)]
+{{{#!wiki style="background-color: #ffffff; color: #111111;" dark-style="background-color: #1a1a1a; color: #eeeeee;"
+다크스타일 블록
+}}}`,
+      { resolveInclude: (t) => templates[t] ?? null },
+    );
+    expect(res.html).toContain("완료됨!");
+    expect(res.html).toContain("비고: 정상");
+    expect(res.html).not.toContain("숨겨져야함");
+    expect(res.html).toContain("nm-wiki-dark-bg");
+    expect(res.html).toContain("--nm-wd-bg: #1a1a1a");
+  });
+
+  it("supports table <^>, <v>, <rowtextalign>, <tabletextalign> and video/category-count macros", () => {
+    const src = `||<tabletextalign=center><^> 상단 ||<v> 하단 ||
+||<rowtextalign=right> 오른쪽 || 오른쪽2 ||
+[now] [pagecount(분류:테스트)] [vimeo(123456)] [nico(sm9999)]`;
+    const res = renderNamumark(src, {
+      getCategoryCount: (c) => (c === "테스트" ? 7 : 0),
+    });
+    expect(res.html).toContain("vertical-align: top");
+    expect(res.html).toContain("vertical-align: bottom");
+    expect(res.html).toContain("text-align: center");
+    expect(res.html).toContain("text-align: right");
+    expect(res.html).toContain(">7<");
+    expect(res.html).toContain("player.vimeo.com/video/123456");
+    expect(res.html).toContain("embed.nicovideo.jp/watch/sm9999");
+  });
 });

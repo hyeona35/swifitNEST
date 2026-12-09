@@ -10,6 +10,7 @@ import {
   sanitizeSize,
 } from "./sanitize";
 import type {
+  CategoryRef,
   FootnoteItem,
   HeadingNode,
   NamumarkMetadata,
@@ -189,7 +190,7 @@ export class NamumarkParser {
   private footnoteByName = new Map<string, FootnoteItem>();
   private autoFootnoteNum = 0;
   private unflushedFootnoteStart = 0;
-  private categories = new Set<string>();
+  private categories = new Map<string, boolean>();
   private links = new Set<string>();
   private includes = new Set<string>();
   private redirect: string | null = null;
@@ -218,6 +219,7 @@ export class NamumarkParser {
           headings: [],
           footnotes: [],
           categories: [],
+          categoryRefs: [],
           links: Array.from(this.links),
           includes: [],
           redirect: target,
@@ -245,11 +247,17 @@ export class NamumarkParser {
       html = html.split(TOC_PLACEHOLDER).join(tocHtml);
     }
 
+    const categoryRefs: CategoryRef[] = Array.from(this.categories.entries()).map(([name, blur]) => ({
+      name,
+      blur,
+    }));
+
     return {
       html,
       headings: this.headings,
       footnotes: this.footnotes,
-      categories: Array.from(this.categories),
+      categories: categoryRefs.map((c) => c.name),
+      categoryRefs,
       links: Array.from(this.links),
       includes: Array.from(this.includes),
       redirect: this.redirect,
@@ -354,6 +362,16 @@ export class NamumarkParser {
         continue;
       }
 
+      // Indented paragraph (Namumark: leading spaces on non-list line)
+      const indentMatch = /^( +)(\S.*)$/.exec(line);
+      if (indentMatch && !this.matchListLine(line)) {
+        const level = Math.min(8, indentMatch[1].length);
+        const bodyHtml = this.parseInline(indentMatch[2]);
+        output.push(`<div class="nm-indent" style="padding-left: ${(level * 1.4).toFixed(2)}em">${bodyHtml}</div>`);
+        i++;
+        continue;
+      }
+
       // Paragraph: gather consecutive normal lines
       const paraLines: string[] = [];
       while (i < lines.length) {
@@ -366,6 +384,7 @@ export class NamumarkParser {
           (allowSections && HEADING_RE.test(cur)) ||
           curTrim.startsWith("||") ||
           curTrim.startsWith(">") ||
+          /^ +\S/.test(cur) ||
           this.matchListLine(cur) ||
           /^\[(?:목차|tableofcontents|각주|footnote|clearfix)\]$/i.test(curTrim)
         ) {
@@ -452,7 +471,7 @@ export class NamumarkParser {
 
     // Check if it's a single-line inline styled span like {{{+1 big}}} or {{{#red text}}} -> let paragraph handle unless it's #!directive
     const restOfFirst = leadTrim.slice(3);
-    const isDirective = /^#!(?:wiki|folding|syntax|html)\b/i.test(restOfFirst);
+    const isDirective = /^#!(?:wiki|folding|syntax|html|if)\b/i.test(restOfFirst);
 
     // Join from startIdx onward and find balanced }}}
     const joined = lines.slice(startIdx).join("\n");
@@ -479,6 +498,18 @@ export class NamumarkParser {
 
     const nextIndex = startIdx + consumedNewlines + 1;
 
+    // #!if condition\nbody
+    const ifMatch = /^#!if\s+([^\n]+)\n?([\s\S]*)$/i.exec(inner);
+    if (ifMatch) {
+      const condExpr = ifMatch[1].trim();
+      const bodyRaw = ifMatch[2] || "";
+      const passed = this.evaluateIfCondition(condExpr);
+      return {
+        html: passed ? this.parseBlocks(bodyRaw, false) : "",
+        nextIndex,
+      };
+    }
+
     // #!folding [title]\nbody
     const foldingMatch = /^#!folding(?:\s+([^\n]*))?\n?([\s\S]*)$/i.exec(inner);
     if (foldingMatch) {
@@ -492,20 +523,47 @@ export class NamumarkParser {
       };
     }
 
-    // #!wiki [style="..."]\nbody
+    // #!wiki [style="..."] [dark-style="..."]\nbody
     const wikiMatch = /^#!wiki(?:\s+([^\n]*))?\n?([\s\S]*)$/i.exec(inner);
     if (wikiMatch) {
       const header = (wikiMatch[1] || "").trim();
       const bodyRaw = wikiMatch[2] || "";
-      let safeStyle = "";
-      const styleAttrMatch = /style\s*=\s*"([^"]*)"/i.exec(header) || /style\s*=\s*'([^']*)'/i.exec(header);
-      if (styleAttrMatch) {
-        safeStyle = sanitizeInlineStyle(styleAttrMatch[1]);
+      const classes = ["nm-wiki-block"];
+      const styles: string[] = [];
+
+      const lightStyleMatch = /(?:^|\s)style\s*=\s*"([^"]*)"/i.exec(header) || /(?:^|\s)style\s*=\s*'([^']*)'/i.exec(header);
+      if (lightStyleMatch) {
+        const safe = sanitizeInlineStyle(lightStyleMatch[1]);
+        if (safe) styles.push(safe);
       }
+
+      const darkStyleMatch = /dark-style\s*=\s*"([^"]*)"/i.exec(header) || /dark-style\s*=\s*'([^']*)'/i.exec(header);
+      if (darkStyleMatch) {
+        const safeDark = sanitizeInlineStyle(darkStyleMatch[1]);
+        if (safeDark) {
+          for (const decl of safeDark.split(";")) {
+            const c = decl.indexOf(":");
+            if (c <= 0) continue;
+            const p = decl.slice(0, c).trim().toLowerCase();
+            const v = decl.slice(c + 1).trim();
+            if (p === "color") {
+              classes.push("nm-wiki-dark-color");
+              styles.push(`--nm-wd-color: ${v}`);
+            } else if (p === "background-color" || p === "background") {
+              classes.push("nm-wiki-dark-bg");
+              styles.push(`--nm-wd-bg: ${v}`);
+            } else if (p === "border-color") {
+              classes.push("nm-wiki-dark-border");
+              styles.push(`--nm-wd-border: ${v}`);
+            }
+          }
+        }
+      }
+
       const bodyHtml = this.parseBlocks(bodyRaw, false);
-      const styleAttr = safeStyle ? ` style="${escapeAttr(safeStyle)}"` : "";
+      const styleAttr = styles.length > 0 ? ` style="${escapeAttr(styles.join("; "))}"` : "";
       return {
-        html: `<div class="nm-wiki-block"${styleAttr}>${bodyHtml}</div>`,
+        html: `<div class="${classes.join(" ")}"${styleAttr}>${bodyHtml}</div>`,
         nextIndex,
       };
     }
@@ -573,6 +631,7 @@ export class NamumarkParser {
 
     let tableWidth: string | null = null;
     let tableAlign: "left" | "center" | "right" | null = null;
+    let tableTextAlign: "left" | "center" | "right" | null = null;
     let tableBgLight: string | null = null;
     let tableBgDark: string | null = null;
     let tableBorderLight: string | null = null;
@@ -581,16 +640,18 @@ export class NamumarkParser {
     let tableColorDark: string | null = null;
     const colBgMap = new Map<number, { light: string; dark: string | null }>();
     const colColorMap = new Map<number, { light: string; dark: string | null }>();
+    const colAlignMap = new Map<number, "left" | "center" | "right">();
 
-    const parsedRows: ParsedTableRow[] = [];
+    const parsedRows: (ParsedTableRow & { rowTextAlign: "left" | "center" | "right" | null })[] = [];
 
     for (const rawRow of rawRows) {
-      const rowObj: ParsedTableRow = {
+      const rowObj: ParsedTableRow & { rowTextAlign: "left" | "center" | "right" | null } = {
         cells: [],
         rowbgcolor: null,
         rowbgcolorDark: null,
         rowcolor: null,
         rowcolorDark: null,
+        rowTextAlign: null,
       };
 
       // Split row into cells respecting || delimiters (and consecutive |||| for colspan)
@@ -664,6 +725,10 @@ export class NamumarkParser {
           } else if (/^v\|(\d+)$/i.test(token)) {
             rowspan = Math.max(1, Number(token.slice(2)));
             valign = "bottom";
+          } else if (token === "^") {
+            valign = "top";
+          } else if (token === "v" || token === "V") {
+            valign = "bottom";
           } else if (token === "(") {
             align = "left";
           } else if (token === ":") {
@@ -672,6 +737,8 @@ export class NamumarkParser {
             align = "right";
           } else if (token.toLowerCase() === "nopad") {
             nopad = true;
+          } else if (/^(?:keepall|rowkeepall|colkeepall)$/i.test(token)) {
+            // Handled cleanly via default keep-all table cell CSS
           } else if (token.startsWith("#")) {
             const parsed = parseDualColor(token);
             if (parsed) {
@@ -709,12 +776,20 @@ export class NamumarkParser {
                 rowObj.rowcolor = c.light;
                 rowObj.rowcolorDark = c.dark;
               }
+            } else if (key === "rowtextalign") {
+              if (val === "left" || val === "center" || val === "right") {
+                rowObj.rowTextAlign = val;
+              }
             } else if (key === "colbgcolor") {
               const c = parseDualColor(val);
               if (c) colBgMap.set(colCursor, c);
             } else if (key === "colcolor") {
               const c = parseDualColor(val);
               if (c) colColorMap.set(colCursor, c);
+            } else if (key === "coltextalign") {
+              if (val === "left" || val === "center" || val === "right") {
+                colAlignMap.set(colCursor, val);
+              }
             } else if (key === "width") {
               width = sanitizeSize(val);
             } else if (key === "height") {
@@ -724,6 +799,10 @@ export class NamumarkParser {
             } else if (key === "tablealign") {
               if (val === "left" || val === "center" || val === "right") {
                 tableAlign = val;
+              }
+            } else if (key === "tabletextalign") {
+              if (val === "left" || val === "center" || val === "right") {
+                tableTextAlign = val;
               }
             } else if (key === "tablebgcolor") {
               const c = parseDualColor(val);
@@ -754,20 +833,22 @@ export class NamumarkParser {
           cellRaw = cellRaw.slice(closeAngle + 1);
         }
 
-        // Auto alignment by spaces if no explicit alignment
-        if (!align && cellRaw.length > 0) {
+        let effectiveAlign = align ?? rowObj.rowTextAlign ?? colAlignMap.get(colCursor) ?? tableTextAlign;
+
+        // Auto alignment by spaces only when no explicit cell/row/col/table alignment was specified
+        if (!effectiveAlign && cellRaw.length > 0) {
           const leadSpace = cellRaw.startsWith(" ");
           const trailSpace = cellRaw.endsWith(" ");
-          if (leadSpace && trailSpace) align = "center";
-          else if (leadSpace && !trailSpace) align = "right";
-          else if (!leadSpace && trailSpace) align = "left";
+          if (leadSpace && trailSpace) effectiveAlign = "center";
+          else if (leadSpace && !trailSpace) effectiveAlign = "right";
+          else if (!leadSpace && trailSpace) effectiveAlign = "left";
         }
 
         rowObj.cells.push({
           rawContent: cellRaw.trim(),
           colspan,
           rowspan,
-          align,
+          align: effectiveAlign,
           valign,
           bgcolor,
           bgcolorDark,
@@ -1209,11 +1290,14 @@ export class NamumarkParser {
     const rawTarget = (pipeIdx === -1 ? inner : inner.slice(0, pipeIdx)).trim();
     const rawLabel = pipeIdx === -1 ? null : inner.slice(pipeIdx + 1);
 
-    // Category tag: [[분류:이름]]
+    // Category tag: [[분류:이름]] or [[분류:이름#blur]]
     if (rawTarget.startsWith("분류:")) {
-      const catName = normalizeTitle(rawTarget.slice(3));
+      const catRaw = rawTarget.slice(3).trim();
+      const isBlur = /#blur$/i.test(catRaw);
+      const catName = normalizeTitle(catRaw.replace(/#blur$/i, ""));
       if (catName) {
-        this.categories.add(catName);
+        const prevBlur = this.categories.get(catName) ?? false;
+        this.categories.set(catName, prevBlur || isBlur);
       }
       return "";
     }
@@ -1222,12 +1306,17 @@ export class NamumarkParser {
     const isEscapedColon = rawTarget.startsWith(":");
     const target = isEscapedColon ? rawTarget.slice(1).trim() : rawTarget;
 
-    // File / image link: [[파일:https://...|width=300]]
+    // File / image link: [[파일:파일명.png|width=300&align=center]] or [[파일:https://...|width=300]]
     if (!isEscapedColon && (target.startsWith("파일:") || target.startsWith("외부이미지:"))) {
       const imgTarget = target.replace(/^(?:파일:|외부이미지:)/, "").trim();
-      const safeSrc = sanitizeExternalUrl(imgTarget);
+      let safeSrc = sanitizeExternalUrl(imgTarget);
+      if (!safeSrc && target.startsWith("파일:") && this.options.resolveFileUrl) {
+        const localUrl = this.options.resolveFileUrl(imgTarget);
+        if (localUrl) safeSrc = sanitizeExternalUrl(localUrl);
+      }
       if (safeSrc) {
         const imgStyles: string[] = [];
+        let alignClass = "";
         let alt = imgTarget;
         if (rawLabel) {
           const opts = rawLabel.split("&");
@@ -1235,16 +1324,26 @@ export class NamumarkParser {
             const [k, v] = opt.split("=");
             if (k && v) {
               const key = k.trim().toLowerCase();
-              const val = sanitizeSize(v.trim());
-              if (key === "width" && val) imgStyles.push(`width: ${val}`);
-              if (key === "height" && val) imgStyles.push(`height: ${val}`);
+              const rawVal = v.trim();
+              if (key === "width") {
+                const val = sanitizeSize(rawVal);
+                if (val) imgStyles.push(`width: ${val}`);
+              } else if (key === "height") {
+                const val = sanitizeSize(rawVal);
+                if (val) imgStyles.push(`height: ${val}`);
+              } else if (key === "border-radius") {
+                const val = sanitizeSize(rawVal);
+                if (val) imgStyles.push(`border-radius: ${val}`);
+              } else if (key === "align" && /^(left|center|right)$/i.test(rawVal)) {
+                alignClass = ` nm-img-align-${rawVal.toLowerCase()}`;
+              }
             } else if (opt.trim()) {
               alt = opt.trim();
             }
           }
         }
         const styleAttr = imgStyles.length > 0 ? ` style="${escapeAttr(imgStyles.join("; "))}"` : "";
-        return `<img class="nm-image" src="${escapeAttr(safeSrc)}" alt="${escapeAttr(alt)}" loading="lazy"${styleAttr} />`;
+        return `<img class="nm-image${alignClass}" src="${escapeAttr(safeSrc)}" alt="${escapeAttr(alt)}" loading="lazy"${styleAttr} />`;
       }
     }
 
@@ -1356,7 +1455,7 @@ export class NamumarkParser {
     if (lower === "date") {
       return `<time class="nm-macro-date">${escapeHtml(formatCurrentDate(false))}</time>`;
     }
-    if (lower === "datetime") {
+    if (lower === "datetime" || lower === "now") {
       return `<time class="nm-macro-date">${escapeHtml(formatCurrentDate(true))}</time>`;
     }
     if (lower === "pagecount") {
@@ -1364,12 +1463,16 @@ export class NamumarkParser {
       return `<span class="nm-macro-pagecount">${count.toLocaleString("ko-KR")}</span>`;
     }
 
-    // [pagecount(namespace)]
+    // [pagecount(분류:이름)] or [pagecount(namespace)]
     const pageCountNsMatch = /^pagecount\(([^)]+)\)$/i.exec(trimmed);
     if (pageCountNsMatch) {
-      const ns = pageCountNsMatch[1].trim();
+      const arg = pageCountNsMatch[1].trim();
+      if (arg.startsWith("분류:") && this.options.getCategoryCount) {
+        const count = this.options.getCategoryCount(arg.slice(3).trim());
+        return `<span class="nm-macro-pagecount">${count.toLocaleString("ko-KR")}</span>`;
+      }
       const count = this.options.getNamespaceCount
-        ? this.options.getNamespaceCount(ns)
+        ? this.options.getNamespaceCount(arg)
         : (this.options.pageCount ?? 0);
       return `<span class="nm-macro-pagecount">${count.toLocaleString("ko-KR")}</span>`;
     }
@@ -1431,13 +1534,76 @@ export class NamumarkParser {
       return `<div class="nm-youtube"><iframe src="https://www.youtube-nocookie.com/embed/${escapeAttr(videoId)}" title="YouTube video" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen loading="lazy"></iframe></div>`;
     }
 
+    // [vimeo(VIDEO_ID)]
+    const vimeoMatch = /^vimeo\((\d{4,16})(?:,.*)?\)$/i.exec(trimmed);
+    if (vimeoMatch) {
+      const videoId = vimeoMatch[1];
+      return `<div class="nm-youtube"><iframe src="https://player.vimeo.com/video/${escapeAttr(videoId)}" title="Vimeo video" frameborder="0" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen loading="lazy"></iframe></div>`;
+    }
+
+    // [kakaotv(VIDEO_ID)]
+    const kakaoMatch = /^kakaotv\(([a-zA-Z0-9_-]{4,24})(?:,.*)?\)$/i.exec(trimmed);
+    if (kakaoMatch) {
+      const videoId = kakaoMatch[1];
+      return `<div class="nm-youtube"><iframe src="https://play-tv.kakao.com/embed/player/cliplink/${escapeAttr(videoId)}" title="KakaoTV video" frameborder="0" allowfullscreen loading="lazy"></iframe></div>`;
+    }
+
+    // [nico(smVIDEO_ID)]
+    const nicoMatch = /^nico\(((?:sm|nm|so)\d{1,14})(?:,.*)?\)$/i.exec(trimmed);
+    if (nicoMatch) {
+      const videoId = nicoMatch[1];
+      return `<div class="nm-youtube"><iframe src="https://embed.nicovideo.jp/watch/${escapeAttr(videoId)}" title="Niconico video" frameborder="0" allowfullscreen loading="lazy"></iframe></div>`;
+    }
+
     // [include(틀:문서명, key=val, ...)]
-    const includeMatch = /^include\((.+)\)$/i.exec(trimmed);
+    const includeMatch = /^include\(([\s\S]+)\)$/i.exec(trimmed);
     if (includeMatch) {
       return this.renderInclude(includeMatch[1]);
     }
 
     return null;
+  }
+
+  private evaluateIfCondition(expr: string): boolean {
+    const params = this.options._templateParams ?? {};
+    // Support OR (||) clauses
+    const orParts = expr.split("||").map((s) => s.trim()).filter(Boolean);
+    if (orParts.length > 1) {
+      return orParts.some((part) => this.evaluateIfCondition(part));
+    }
+    // Support AND (&&) clauses
+    const andParts = expr.split("&&").map((s) => s.trim()).filter(Boolean);
+    if (andParts.length > 1) {
+      return andParts.every((part) => this.evaluateIfCondition(part));
+    }
+
+    // Comparison: var == "val", var != "val", var == null, var != null
+    const cmpMatch = /^([a-zA-Z0-9_가-힣.-]+)\s*(==|!=)\s*(.+)$/.exec(expr);
+    if (cmpMatch) {
+      const key = cmpMatch[1].trim();
+      const op = cmpMatch[2];
+      const rawRhs = cmpMatch[3].trim();
+      const actual = Object.prototype.hasOwnProperty.call(params, key) ? params[key] : null;
+
+      if (rawRhs === "null") {
+        const isNull = actual === null || actual === "";
+        return op === "==" ? isNull : !isNull;
+      }
+      const unquoted = rawRhs.replace(/^["']|["']$/g, "");
+      const eq = (actual ?? "") === unquoted;
+      return op === "==" ? eq : !eq;
+    }
+
+    // Negation: !var
+    if (expr.startsWith("!")) {
+      const key = expr.slice(1).trim();
+      const val = params[key];
+      return val === undefined || val === "" || val === "false" || val === "0";
+    }
+
+    // Truthy: var
+    const val = params[expr];
+    return val !== undefined && val !== "" && val !== "false" && val !== "0";
   }
 
   private renderMath(tex: string): string {
@@ -1484,12 +1650,14 @@ export class NamumarkParser {
 
     // Parse key=value parameters
     const params = new Map<string, string>();
+    const paramsObj: Record<string, string> = {};
     for (const part of parts.slice(1)) {
       const eq = part.indexOf("=");
       if (eq > 0) {
         const k = part.slice(0, eq).trim();
         const v = part.slice(eq + 1).trim();
         params.set(k, v);
+        paramsObj[k] = v;
       }
     }
 
@@ -1507,6 +1675,7 @@ export class NamumarkParser {
       showSectionEdit: false,
       _includeDepth: depth + 1,
       _includedStack: stack,
+      _templateParams: paramsObj,
     });
     const subResult = subParser.parse(expanded);
     for (const lnk of subResult.links) this.links.add(lnk);

@@ -1161,6 +1161,7 @@ export function renderWikiDocument(
     existingTitles,
     pageCount,
     getNamespaceCount: (ns) => getDocumentCountByNamespace(ns),
+    getCategoryCount: (cat) => getCategoryMembers(cat).length,
     showSectionEdit: opts.showSectionEdit ?? true,
     resolveInclude: (incTitle) => {
       const doc = getDocument(incTitle);
