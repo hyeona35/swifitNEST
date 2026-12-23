@@ -8,6 +8,7 @@ import {
   createUser,
   deleteDocument,
   getAuthorContributions,
+  getAllCategories,
   getBacklinks,
   getDocument,
   getDocumentAcl,
@@ -25,8 +26,10 @@ import {
   resetDbForTesting,
   revertDocument,
   saveDocument,
+  setDiscussionCommentHidden,
   setDocumentAcl,
   setDocumentLock,
+  updateUserPassword,
 } from "../db";
 
 describe("Wiki SQLite DB Layer", () => {
@@ -282,5 +285,33 @@ describe("Wiki SQLite DB Layer", () => {
     expect(checkDocumentAcl("ACL문서", "read", { role: "user" }).allowed).toBe(true);
     expect(checkDocumentAcl("ACL문서", "edit", { role: "user" }).allowed).toBe(false);
     expect(checkDocumentAcl("ACL문서", "edit", { role: "admin" }).allowed).toBe(true);
+  });
+
+  it("lists all categories, updates user passwords, and hides/restores discussion comments", () => {
+    saveDocument({ title: "분류테스트1", content: "[[분류:테스트분류A]][[분류:테스트분류B]]" });
+    saveDocument({ title: "분류테스트2", content: "[[분류:테스트분류A]]" });
+    const cats = getAllCategories();
+    expect(cats.find((c) => c.name === "테스트분류A")?.count).toBe(2);
+    expect(cats.find((c) => c.name === "테스트분류B")?.count).toBe(1);
+
+    const user = createUser({ username: "비번유저", passwordHash: "oldhash" });
+    updateUserPassword(user.id, "newhash");
+    expect(getUserByUsername("비번유저")?.password_hash).toBe("newhash");
+
+    const disc = createDiscussion({
+      documentTitle: "분류테스트1",
+      topic: "블라인드 테스트",
+      author: "유저",
+      content: "첫 댓글",
+    });
+    const thread = getDiscussionWithComments(disc.id);
+    const commentId = thread!.comments[0].id;
+    const hidden = setDiscussionCommentHidden(commentId, true, "관리자");
+    expect(hidden?.is_hidden).toBe(1);
+    expect(hidden?.hidden_by).toBe("관리자");
+
+    const restored = setDiscussionCommentHidden(commentId, false);
+    expect(restored?.is_hidden).toBe(0);
+    expect(restored?.hidden_by).toBeNull();
   });
 });

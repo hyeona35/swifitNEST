@@ -51,6 +51,8 @@ export interface WikiDiscussionComment {
   comment_number: number;
   author: string;
   content: string;
+  is_hidden?: number;
+  hidden_by?: string | null;
   created_at: string;
 }
 
@@ -207,6 +209,14 @@ function initSchema(db: DatabaseSync) {
   const linkColNames = new Set(linkCols.map((c) => c.name));
   if (!linkColNames.has("link_type")) {
     db.exec("ALTER TABLE document_links ADD COLUMN link_type TEXT NOT NULL DEFAULT 'link'");
+  }
+  const commentCols = db.prepare("PRAGMA table_info(discussion_comments)").all() as { name: string }[];
+  const commentColNames = new Set(commentCols.map((c) => c.name));
+  if (!commentColNames.has("is_hidden")) {
+    db.exec("ALTER TABLE discussion_comments ADD COLUMN is_hidden INTEGER NOT NULL DEFAULT 0");
+  }
+  if (!commentColNames.has("hidden_by")) {
+    db.exec("ALTER TABLE discussion_comments ADD COLUMN hidden_by TEXT");
   }
 }
 
@@ -1530,6 +1540,32 @@ export function checkDocumentAcl(
     condition,
     reason: `이 문서의 ${ACL_ACTION_LABELS[action]} 권한은 관리자에게만 허용됩니다. (ACL: admin)`,
   };
+}
+
+export function updateUserPassword(userId: number, newPasswordHash: string): void {
+  const db = getDb();
+  db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(newPasswordHash, userId);
+}
+
+export function setDiscussionCommentHidden(
+  commentId: number,
+  hidden: boolean,
+  hiddenByRaw?: string,
+): WikiDiscussionComment | null {
+  const db = getDb();
+  const existing = db
+    .prepare("SELECT * FROM discussion_comments WHERE id = ?")
+    .get(commentId);
+  if (!existing) return null;
+
+  const hiddenBy = hidden ? (hiddenByRaw || "관리자").trim() || "관리자" : null;
+  db.prepare("UPDATE discussion_comments SET is_hidden = ?, hidden_by = ? WHERE id = ?").run(
+    hidden ? 1 : 0,
+    hiddenBy,
+    commentId,
+  );
+  const updated = db.prepare("SELECT * FROM discussion_comments WHERE id = ?").get(commentId);
+  return updated ? toPlain<WikiDiscussionComment>(updated) : null;
 }
 
 export function resetDbForTesting() {

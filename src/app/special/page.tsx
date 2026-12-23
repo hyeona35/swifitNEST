@@ -7,6 +7,7 @@ import {
   Download,
   FilePlus2,
   FileStack,
+  FolderTree,
   FolderX,
   GitPullRequest,
   History,
@@ -124,6 +125,12 @@ const SPECIAL_GROUPS: { group: string; items: SpecialLinkItem[] }[] = [
         title: "전체 문서 색인",
         desc: "이름공간별·초성별로 정리된 모든 문서 디렉터리",
         icon: <FileStack size={16} />,
+      },
+      {
+        href: "/categories",
+        title: "분류 목록",
+        desc: "위키에 등재된 모든 분류와 소속 문서 수 디렉터리",
+        icon: <FolderTree size={16} />,
       },
       {
         href: "/search",

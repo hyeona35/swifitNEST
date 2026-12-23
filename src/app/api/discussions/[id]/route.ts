@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getCurrentUser } from "@/lib/auth";
 import {
   addDiscussionComment,
   getDiscussionWithComments,
   renderWikiDocument,
+  setDiscussionCommentHidden,
   updateDiscussionStatus,
 } from "@/lib/db";
 
@@ -33,9 +35,10 @@ export async function POST(
       return NextResponse.json({ error: "유효하지 않은 토론 ID입니다." }, { status: 400 });
     }
     const body = (await req.json()) as { author?: string; content?: string };
+    const currentUser = await getCurrentUser();
     const comment = addDiscussionComment({
       discussionId: numId,
-      author: body.author,
+      author: body.author || currentUser?.username,
       content: body.content || "",
     });
     const renderedHtml = renderWikiDocument(`토론:${numId}`, comment.content, {
@@ -58,7 +61,26 @@ export async function PATCH(
     if (!Number.isInteger(numId)) {
       return NextResponse.json({ error: "유효하지 않은 토론 ID입니다." }, { status: 400 });
     }
-    const body = (await req.json()) as { status?: "open" | "closed" };
+    const body = (await req.json()) as {
+      status?: "open" | "closed";
+      commentId?: number;
+      isHidden?: boolean;
+      hiddenBy?: string;
+    };
+
+    if (typeof body.commentId === "number" && typeof body.isHidden === "boolean") {
+      const currentUser = await getCurrentUser();
+      const updated = setDiscussionCommentHidden(
+        body.commentId,
+        body.isHidden,
+        currentUser?.username || body.hiddenBy || "관리자",
+      );
+      if (!updated) {
+        return NextResponse.json({ error: "댓글을 찾을 수 없습니다." }, { status: 404 });
+      }
+      return NextResponse.json({ comment: updated });
+    }
+
     if (body.status !== "open" && body.status !== "closed") {
       return NextResponse.json({ error: "올바른 상태 값이 아닙니다." }, { status: 400 });
     }

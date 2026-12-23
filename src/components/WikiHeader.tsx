@@ -326,9 +326,9 @@ export function WikiHeader() {
         {authUser ? (
           <>
             <Link
-              href={wikiHref(authUser.username, "/contribution")}
+              href="/mypage"
               className="wiki-nav-link"
-              title={`${authUser.username} (${authUser.role}) 기여 내역`}
+              title={`${authUser.username} (${authUser.role}) 내 정보`}
               style={{
                 border: "1px solid var(--border)",
                 borderRadius: "999px",

@@ -69,6 +69,35 @@ export function DiscussionThreadClient({
     }
   }
 
+  async function handleToggleHideComment(commentId: number, currentlyHidden: boolean) {
+    const res = await fetch(`/api/discussions/${discussion.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        commentId,
+        isHidden: !currentlyHidden,
+        hiddenBy: author.trim() || "관리자",
+      }),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { comment?: WikiDiscussionComment };
+      if (data.comment) {
+        setComments((prev) =>
+          prev.map((item) =>
+            item.id === commentId
+              ? {
+                  ...item,
+                  is_hidden: data.comment!.is_hidden,
+                  hidden_by: data.comment!.hidden_by,
+                }
+              : item,
+          ),
+        );
+        router.refresh();
+      }
+    }
+  }
+
   return (
     <div>
       <div
@@ -106,24 +135,45 @@ export function DiscussionThreadClient({
         </button>
       </div>
 
-      {comments.map((c) => (
-        <article key={c.id} className="discuss-card">
-          <header className="discuss-card-header">
-            <div>
-              <span className="badge badge-rev" style={{ marginRight: "8px" }}>
-                #{c.comment_number}
-              </span>
-              <strong>{c.author}</strong>
+      {comments.map((c) => {
+        const isHidden = Boolean(c.is_hidden);
+        return (
+          <article key={c.id} className="discuss-card">
+            <header className="discuss-card-header">
+              <div>
+                <span className="badge badge-rev" style={{ marginRight: "8px" }}>
+                  #{c.comment_number}
+                </span>
+                <strong>{c.author}</strong>
+              </div>
+              <div style={{ display: "inline-flex", alignItems: "center", gap: "10px" }}>
+                <span style={{ color: "var(--text-muted)", fontSize: "12px" }}>
+                  {formatDateTime(c.created_at)}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  style={{ padding: "2px 8px", fontSize: "11.5px" }}
+                  onClick={() => handleToggleHideComment(c.id, isHidden)}
+                >
+                  {isHidden ? "복구" : "숨김"}
+                </button>
+              </div>
+            </header>
+            <div className="discuss-card-body">
+              {isHidden ? (
+                <p style={{ color: "var(--text-muted)", fontStyle: "italic", margin: 0 }}>
+                  [{c.hidden_by || "관리자"}에 의해 숨겨진 댓글입니다.]
+                </p>
+              ) : c.renderedHtml ? (
+                <NamumarkContent html={c.renderedHtml} />
+              ) : (
+                c.content
+              )}
             </div>
-            <span style={{ color: "var(--text-muted)", fontSize: "12px" }}>
-              {formatDateTime(c.created_at)}
-            </span>
-          </header>
-          <div className="discuss-card-body">
-            {c.renderedHtml ? <NamumarkContent html={c.renderedHtml} /> : c.content}
-          </div>
-        </article>
-      ))}
+          </article>
+        );
+      })}
 
       {status === "open" ? (
         <form
