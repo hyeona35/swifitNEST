@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { moveDocument } from "@/lib/db";
+import { getCurrentUser } from "@/lib/auth";
+import { checkDocumentAcl, moveDocument } from "@/lib/db";
 
 export async function POST(req: NextRequest) {
   try {
@@ -11,10 +12,16 @@ export async function POST(req: NextRequest) {
       leaveRedirect?: boolean;
     };
 
+    const currentUser = await getCurrentUser();
+    const aclCheck = checkDocumentAcl(body.fromTitle || "", "move", currentUser);
+    if (!aclCheck.allowed) {
+      return NextResponse.json({ error: aclCheck.reason }, { status: 403 });
+    }
+
     const moved = moveDocument({
       fromTitle: body.fromTitle || "",
       toTitle: body.toTitle || "",
-      author: body.author,
+      author: body.author || currentUser?.username,
       summary: body.summary,
       leaveRedirect: body.leaveRedirect ?? true,
     });

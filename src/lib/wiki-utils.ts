@@ -59,6 +59,7 @@ export function wikiHref(
     | "/discuss"
     | "/raw"
     | "/move"
+    | "/acl"
     | "/contribution" = "/w",
 ): string {
   return `${prefix}/${encodeWikiTitle(title)}`;

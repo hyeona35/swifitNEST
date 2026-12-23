@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getCurrentUser } from "@/lib/auth";
 import {
+  checkDocumentAcl,
   deleteDocument,
   getAllDocuments,
   getDocument,
@@ -40,6 +42,12 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "문서 본문이 올바르지 않습니다." }, { status: 400 });
     }
 
+    const currentUser = await getCurrentUser();
+    const aclCheck = checkDocumentAcl(title, "edit", currentUser);
+    if (!aclCheck.allowed) {
+      return NextResponse.json({ error: aclCheck.reason }, { status: 403 });
+    }
+
     let finalContent = body.content;
     if (body.section && body.section > 0) {
       const existing = getDocument(title);
@@ -52,8 +60,9 @@ export async function POST(req: NextRequest) {
       title,
       content: finalContent,
       summary: body.summary,
-      author: body.author,
+      author: body.author || currentUser?.username,
       baseRevision: body.baseRevision,
+      bypassLock: currentUser?.role === "admin",
     });
 
     return NextResponse.json({ document: saved }, { status: 200 });
@@ -75,7 +84,12 @@ export async function DELETE(req: NextRequest) {
     if (!title) {
       return NextResponse.json({ error: "삭제할 문서 제목이 필요합니다." }, { status: 400 });
     }
-    const deleted = deleteDocument(title, body.author, body.summary);
+    const currentUser = await getCurrentUser();
+    const aclCheck = checkDocumentAcl(title, "delete", currentUser);
+    if (!aclCheck.allowed) {
+      return NextResponse.json({ error: aclCheck.reason }, { status: 403 });
+    }
+    const deleted = deleteDocument(title, body.author || currentUser?.username, body.summary);
     if (!deleted) {
       return NextResponse.json({ error: "문서를 찾을 수 없습니다." }, { status: 404 });
     }

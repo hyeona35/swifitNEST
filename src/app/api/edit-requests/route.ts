@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createEditRequest, getEditRequests } from "@/lib/db";
+import { getCurrentUser } from "@/lib/auth";
+import { checkDocumentAcl, createEditRequest, getEditRequests } from "@/lib/db";
 
 export function GET(req: NextRequest) {
   const title = req.nextUrl.searchParams.get("title") || undefined;
@@ -21,11 +22,16 @@ export async function POST(req: NextRequest) {
       summary?: string;
       author?: string;
     };
+    const currentUser = await getCurrentUser();
+    const aclCheck = checkDocumentAcl(body.documentTitle || "", "edit_request", currentUser);
+    if (!aclCheck.allowed) {
+      return NextResponse.json({ error: aclCheck.reason }, { status: 403 });
+    }
     const created = createEditRequest({
       documentTitle: body.documentTitle || "",
       proposedContent: body.proposedContent || "",
       summary: body.summary,
-      author: body.author,
+      author: body.author || currentUser?.username,
     });
     return NextResponse.json({ editRequest: created }, { status: 201 });
   } catch (err) {

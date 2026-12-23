@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createDiscussion, getDiscussions } from "@/lib/db";
+import { getCurrentUser } from "@/lib/auth";
+import { checkDocumentAcl, createDiscussion, getDiscussions } from "@/lib/db";
 
 export async function GET(req: NextRequest) {
   const title = req.nextUrl.searchParams.get("title") || undefined;
@@ -14,10 +15,15 @@ export async function POST(req: NextRequest) {
       author?: string;
       content?: string;
     };
+    const currentUser = await getCurrentUser();
+    const aclCheck = checkDocumentAcl(body.documentTitle || "", "discuss", currentUser);
+    if (!aclCheck.allowed) {
+      return NextResponse.json({ error: aclCheck.reason }, { status: 403 });
+    }
     const discussion = createDiscussion({
       documentTitle: body.documentTitle || "",
       topic: body.topic || "",
-      author: body.author,
+      author: body.author || currentUser?.username,
       content: body.content || "",
     });
     return NextResponse.json({ discussion }, { status: 201 });

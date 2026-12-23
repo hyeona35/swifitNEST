@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   acceptEditRequest,
   addDiscussionComment,
+  checkDocumentAcl,
   createDiscussion,
   createEditRequest,
   createUser,
@@ -9,6 +10,7 @@ import {
   getAuthorContributions,
   getBacklinks,
   getDocument,
+  getDocumentAcl,
   getDiscussionWithComments,
   getEditRequests,
   getLockedPages,
@@ -23,6 +25,7 @@ import {
   resetDbForTesting,
   revertDocument,
   saveDocument,
+  setDocumentAcl,
   setDocumentLock,
 } from "../db";
 
@@ -259,5 +262,25 @@ describe("Wiki SQLite DB Layer", () => {
     setDocumentLock("보호목록테스트", true, "문서 보호");
     const lockedList = getLockedPages(50);
     expect(lockedList.some((p) => p.title === "보호목록테스트" && p.lock_reason === "문서 보호")).toBe(true);
+  });
+
+  it("enforces granular per-document ACL rules (all, member, admin)", () => {
+    const defaults = getDocumentAcl("ACL문서");
+    expect(defaults.read).toBe("all");
+    expect(defaults.edit).toBe("all");
+
+    const updated = setDocumentAcl(
+      "ACL문서",
+      { read: "member", edit: "admin", discuss: "member" },
+      "관리자",
+    );
+    expect(updated.read).toBe("member");
+    expect(updated.edit).toBe("admin");
+    expect(updated.move).toBe("all");
+
+    expect(checkDocumentAcl("ACL문서", "read", null).allowed).toBe(false);
+    expect(checkDocumentAcl("ACL문서", "read", { role: "user" }).allowed).toBe(true);
+    expect(checkDocumentAcl("ACL문서", "edit", { role: "user" }).allowed).toBe(false);
+    expect(checkDocumentAcl("ACL문서", "edit", { role: "admin" }).allowed).toBe(true);
   });
 });

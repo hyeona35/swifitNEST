@@ -9,8 +9,11 @@ import {
   Link2,
   Lock,
   MessageSquare,
+  Shield,
 } from "lucide-react";
+import { getCurrentUser } from "@/lib/auth";
 import {
+  checkDocumentAcl,
   getCategoryMembers,
   getDocument,
   getRevision,
@@ -39,13 +42,47 @@ interface WikiDocumentViewProps {
   redirectedFrom?: string | null;
 }
 
-export function WikiDocumentView({
+export async function WikiDocumentView({
   title,
   requestedRev = null,
   noRedirect = false,
   redirectedFrom = null,
 }: WikiDocumentViewProps) {
   const { namespace, name } = parseNamespace(title);
+  const currentUser = await getCurrentUser();
+  const readAcl = checkDocumentAcl(title, "read", currentUser);
+
+  if (!readAcl.allowed) {
+    return (
+      <article>
+        <header className="doc-header">
+          <div className="doc-title-group">
+            <span className="doc-namespace-tag">접근 제한 (ACL)</span>
+            <h1 className="doc-title">{title}</h1>
+          </div>
+          <div className="doc-toolbar">
+            <Link href={wikiHref(title, "/acl")} className="doc-tool-btn">
+              <Shield size={14} />
+              <span>ACL</span>
+            </Link>
+          </div>
+        </header>
+        <div className="wiki-empty-box">
+          <h2 className="wiki-empty-title">문서 열람 권한이 부족합니다.</h2>
+          <p className="wiki-empty-desc">{readAcl.reason}</p>
+          <div style={{ display: "flex", gap: "10px", justifyContent: "center", marginTop: "14px" }}>
+            <Link href="/login" className="btn btn-primary">
+              로그인
+            </Link>
+            <Link href={wikiHref(title, "/acl")} className="btn">
+              ACL 확인
+            </Link>
+          </div>
+        </div>
+      </article>
+    );
+  }
+
   const isCategoryPage = namespace === "분류";
   const doc = getDocument(title);
   const breadcrumbs = getSubpageBreadcrumbs(title);
@@ -178,6 +215,10 @@ export function WikiDocumentView({
                   updatedAt={displayUpdatedAt}
                 />
               )}
+              <Link href={wikiHref(title, "/acl")} className="doc-tool-btn" id="doc-acl-btn">
+                <Shield size={14} />
+                <span>ACL</span>
+              </Link>
               <DocumentLockButton title={title} isLocked={Boolean(doc.is_locked)} />
               <DocumentDeleteButton title={title} />
             </>

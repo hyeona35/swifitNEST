@@ -183,6 +183,15 @@ function initSchema(db: DatabaseSync) {
       role TEXT NOT NULL DEFAULT 'user',
       created_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS document_acls (
+      document_title TEXT NOT NULL,
+      action TEXT NOT NULL,
+      condition TEXT NOT NULL DEFAULT 'all',
+      updated_by TEXT NOT NULL DEFAULT '관리자',
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (document_title, action)
+    );
   `);
 
   // Safe migration for existing SQLite databases created before document lock / link_type support
@@ -1410,6 +1419,117 @@ export function getLockedPages(
     )
     .all(limit);
   return toPlainList(rows);
+}
+
+export const ACL_ACTIONS = [
+  "read",
+  "edit",
+  "move",
+  "delete",
+  "discuss",
+  "edit_request",
+] as const;
+
+export type AclAction = (typeof ACL_ACTIONS)[number];
+export type AclCondition = "all" | "member" | "admin";
+export type DocumentAclMap = Record<AclAction, AclCondition>;
+
+const DEFAULT_ACL: DocumentAclMap = {
+  read: "all",
+  edit: "all",
+  move: "all",
+  delete: "all",
+  discuss: "all",
+  edit_request: "all",
+};
+
+const ACL_ACTION_LABELS: Record<AclAction, string> = {
+  read: "읽기",
+  edit: "편집",
+  move: "이동",
+  delete: "삭제",
+  discuss: "토론",
+  edit_request: "편집 요청",
+};
+
+export function getDocumentAcl(titleRaw: string): DocumentAclMap {
+  const db = getDb();
+  const title = normalizeTitle(titleRaw);
+  const result: DocumentAclMap = { ...DEFAULT_ACL };
+  if (!title) return result;
+
+  const rows = db
+    .prepare("SELECT action, condition FROM document_acls WHERE document_title = ?")
+    .all(title) as { action: string; condition: string }[];
+
+  for (const row of rows) {
+    if (
+      (ACL_ACTIONS as readonly string[]).includes(row.action) &&
+      (row.condition === "all" || row.condition === "member" || row.condition === "admin")
+    ) {
+      result[row.action as AclAction] = row.condition;
+    }
+  }
+  return result;
+}
+
+export function setDocumentAcl(
+  titleRaw: string,
+  rules: Partial<DocumentAclMap>,
+  updatedByRaw?: string,
+): DocumentAclMap {
+  const db = getDb();
+  const title = normalizeTitle(titleRaw);
+  if (!title) throw new Error("문서 제목이 필요합니다.");
+  const updatedBy = (updatedByRaw || "관리자").trim() || "관리자";
+  const now = new Date().toISOString();
+
+  const upsert = db.prepare(
+    `INSERT INTO document_acls (document_title, action, condition, updated_by, updated_at)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(document_title, action) DO UPDATE SET
+       condition = excluded.condition,
+       updated_by = excluded.updated_by,
+       updated_at = excluded.updated_at`,
+  );
+
+  for (const action of ACL_ACTIONS) {
+    const cond = rules[action];
+    if (cond === "all" || cond === "member" || cond === "admin") {
+      upsert.run(title, action, cond, updatedBy, now);
+    }
+  }
+
+  return getDocumentAcl(title);
+}
+
+export function checkDocumentAcl(
+  titleRaw: string,
+  action: AclAction,
+  user: { role?: string } | null,
+): { allowed: boolean; condition: AclCondition; reason?: string } {
+  const acl = getDocumentAcl(titleRaw);
+  const condition = acl[action];
+  if (condition === "all") {
+    return { allowed: true, condition };
+  }
+  if (condition === "member") {
+    if (user) return { allowed: true, condition };
+    return {
+      allowed: false,
+      condition,
+      reason: `이 문서의 ${ACL_ACTION_LABELS[action]} 권한은 로그인한 사용자에게만 허용됩니다. (ACL: member)`,
+    };
+  }
+  // condition === "admin"
+  if (user?.role === "admin") {
+    return { allowed: true, condition };
+  }
+  return {
+    allowed: false,
+    condition,
+    reason: `이 문서의 ${ACL_ACTION_LABELS[action]} 권한은 관리자에게만 허용됩니다. (ACL: admin)`,
+  };
 }
 
 export function resetDbForTesting() {
