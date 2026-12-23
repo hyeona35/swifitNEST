@@ -4,15 +4,18 @@ import {
   addDiscussionComment,
   createDiscussion,
   createEditRequest,
+  createUser,
   deleteDocument,
   getAuthorContributions,
   getBacklinks,
   getDocument,
   getDiscussionWithComments,
   getEditRequests,
+  getLockedPages,
   getOrphanedPages,
   getRevisions,
   getUncategorizedPages,
+  getUserByUsername,
   getWantedPages,
   getWikiStats,
   moveDocument,
@@ -240,5 +243,21 @@ describe("Wiki SQLite DB Layer", () => {
     expect(rejected.review_comment).toBe("중복 제안");
 
     expect(() => acceptEditRequest({ id: req2.id })).toThrow(/이미 처리된/);
+  });
+
+  it("manages user accounts (first user admin, case-insensitive uniqueness) and lists locked pages", () => {
+    const first = createUser({ username: "AdminUser", passwordHash: "hash1" });
+    expect(first.role).toBe("admin");
+
+    const second = createUser({ username: "NormalUser", passwordHash: "hash2" });
+    expect(second.role).toBe("user");
+
+    expect(() => createUser({ username: "adminuser", passwordHash: "hash3" })).toThrow(/이미 사용 중/);
+    expect(getUserByUsername("ADMINUSER")?.id).toBe(first.id);
+
+    saveDocument({ title: "보호목록테스트", content: "내용" });
+    setDocumentLock("보호목록테스트", true, "문서 보호");
+    const lockedList = getLockedPages(50);
+    expect(lockedList.some((p) => p.title === "보호목록테스트" && p.lock_reason === "문서 보호")).toBe(true);
   });
 });

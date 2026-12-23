@@ -8,14 +8,18 @@ import {
   Clock,
   Command,
   FileStack,
+  LogIn,
+  LogOut,
   MessageSquare,
   Moon,
   Search,
   Shuffle,
   Star,
   Sun,
+  User,
 } from "lucide-react";
 import { useWikiTheme } from "@/lib/client-prefs";
+import { showToast } from "@/lib/toast";
 import { wikiHref, WIKI_NAME } from "@/lib/wiki-utils";
 import { CommandPalette } from "./CommandPalette";
 
@@ -25,6 +29,12 @@ interface SearchSuggestion {
   matchType: "title" | "content";
 }
 
+interface HeaderAuthUser {
+  id: number;
+  username: string;
+  role: "user" | "admin";
+}
+
 export function WikiHeader() {
   const router = useRouter();
   const [query, setQuery] = useState("");
@@ -32,9 +42,38 @@ export function WikiHeader() {
   const [openDropdown, setOpenDropdown] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [authUser, setAuthUser] = useState<HeaderAuthUser | null>(null);
   const { theme, toggleTheme } = useWikiTheme();
   const wrapRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    let active = true;
+    async function loadMe() {
+      try {
+        const res = await fetch("/api/auth/me", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = (await res.json()) as { user: HeaderAuthUser | null };
+        if (active) setAuthUser(data.user ?? null);
+      } catch {
+        // ignore network errors
+      }
+    }
+    loadMe();
+    window.addEventListener("swifitnest-auth-change", loadMe);
+    return () => {
+      active = false;
+      window.removeEventListener("swifitnest-auth-change", loadMe);
+    };
+  }, []);
+
+  async function handleLogout() {
+    await fetch("/api/auth/logout", { method: "POST" });
+    setAuthUser(null);
+    window.dispatchEvent(new Event("swifitnest-auth-change"));
+    showToast("로그아웃했습니다.", "info");
+    router.refresh();
+  }
 
   // Global keyboard shortcuts: Cmd/Ctrl+K opens Command Palette, '/' focuses header search
   useEffect(() => {
@@ -283,6 +322,44 @@ export function WikiHeader() {
         >
           {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
         </button>
+
+        {authUser ? (
+          <>
+            <Link
+              href={wikiHref(authUser.username, "/contribution")}
+              className="wiki-nav-link"
+              title={`${authUser.username} (${authUser.role}) 기여 내역`}
+              style={{
+                border: "1px solid var(--border)",
+                borderRadius: "999px",
+                padding: "4px 10px",
+                fontSize: "12.5px",
+                fontWeight: 600,
+              }}
+            >
+              <User size={14} />
+              <span>{authUser.username}</span>
+            </Link>
+            <button
+              type="button"
+              className="wiki-icon-btn"
+              onClick={handleLogout}
+              title="로그아웃"
+              aria-label="로그아웃"
+            >
+              <LogOut size={16} />
+            </button>
+          </>
+        ) : (
+          <Link
+            href="/login"
+            className="wiki-icon-btn"
+            title="로그인 / 회원가입"
+            aria-label="로그인"
+          >
+            <LogIn size={16} />
+          </Link>
+        )}
       </div>
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
     </header>

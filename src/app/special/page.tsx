@@ -10,6 +10,7 @@ import {
   FolderX,
   GitPullRequest,
   History,
+  Lock,
   MessageSquare,
   Minimize2,
   Maximize2,
@@ -53,6 +54,12 @@ const SPECIAL_GROUPS: { group: string; items: SpecialLinkItem[] }[] = [
         title: "분류가 없는 문서",
         desc: "[[분류:...]] 태그가 아직 지정되지 않은 일반 문서",
         icon: <FolderX size={16} />,
+      },
+      {
+        href: "/locked",
+        title: "편집 보호된 문서",
+        desc: "현재 잠금(편집 보호)이 설정된 문서 목록 및 편집 요청 바로가기",
+        icon: <Lock size={16} />,
       },
       {
         href: "/short",

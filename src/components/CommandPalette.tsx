@@ -9,6 +9,7 @@ import {
   FileStack,
   FileText,
   GitPullRequest,
+  Lock,
   MessageSquare,
   Moon,
   Search,
@@ -174,6 +175,14 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
         group: "빠른 이동",
         icon: <GitPullRequest size={15} />,
         onSelect: () => go("/edit-requests"),
+      },
+      {
+        id: "cmd-locked",
+        label: "편집 보호된 문서",
+        sublabel: "잠금 처리된 문서 목록 보기",
+        group: "빠른 이동",
+        icon: <Lock size={15} />,
+        onSelect: () => go("/locked"),
       },
       {
         id: "cmd-all",

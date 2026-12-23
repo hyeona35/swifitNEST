@@ -175,6 +175,14 @@ function initSchema(db: DatabaseSync) {
 
     CREATE INDEX IF NOT EXISTS idx_edit_requests_status ON edit_requests(status, id DESC);
     CREATE INDEX IF NOT EXISTS idx_edit_requests_doc ON edit_requests(document_title, id DESC);
+
+    CREATE TABLE IF NOT EXISTS users (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      password_hash TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'user',
+      created_at TEXT NOT NULL
+    );
   `);
 
   // Safe migration for existing SQLite databases created before document lock / link_type support
@@ -1337,6 +1345,71 @@ export function rejectEditRequest(input: {
   ).run(reviewer, comment, now, req.id);
 
   return getEditRequestById(req.id)!;
+}
+
+export interface WikiUser {
+  id: number;
+  username: string;
+  password_hash: string;
+  role: "user" | "admin";
+  created_at: string;
+}
+
+export function getUserByUsername(usernameRaw: string): WikiUser | null {
+  const db = getDb();
+  const username = usernameRaw.trim();
+  if (!username) return null;
+  const row = db
+    .prepare("SELECT * FROM users WHERE username = ? COLLATE NOCASE")
+    .get(username);
+  return row ? toPlain<WikiUser>(row) : null;
+}
+
+export function createUser(input: {
+  username: string;
+  passwordHash: string;
+  role?: "user" | "admin";
+}): WikiUser {
+  const db = getDb();
+  const username = input.username.trim();
+  if (username.length < 2 || username.length > 24) {
+    throw new Error("사용자명은 2자 이상 24자 이하로 입력해 주세요.");
+  }
+  if (!/^[a-zA-Z0-9가-힣_-]+$/.test(username)) {
+    throw new Error("사용자명은 한글, 영문, 숫자, 밑줄(_), 하이픈(-)만 사용할 수 있습니다.");
+  }
+  if (getUserByUsername(username)) {
+    throw new Error("이미 사용 중인 사용자명입니다.");
+  }
+
+  const countRow = db.prepare("SELECT COUNT(*) as cnt FROM users").get() as { cnt: number };
+  const role: "user" | "admin" = input.role ?? (countRow.cnt === 0 ? "admin" : "user");
+  const now = new Date().toISOString();
+
+  const res = db
+    .prepare(
+      "INSERT INTO users (username, password_hash, role, created_at) VALUES (?, ?, ?, ?)",
+    )
+    .run(username, input.passwordHash, role, now);
+
+  const row = db.prepare("SELECT * FROM users WHERE id = ?").get(Number(res.lastInsertRowid));
+  return toPlain<WikiUser>(row);
+}
+
+export function getLockedPages(
+  limit = 100,
+): Pick<WikiDocument, "title" | "namespace" | "lock_reason" | "revision" | "updated_at">[] {
+  const db = getDb();
+  const rows = db
+    .prepare(
+      `SELECT title, namespace, lock_reason, revision, updated_at
+       FROM documents
+       WHERE is_deleted = 0 AND is_locked = 1
+       ORDER BY updated_at DESC, title ASC
+       LIMIT ?`,
+    )
+    .all(limit);
+  return toPlainList(rows);
 }
 
 export function resetDbForTesting() {
