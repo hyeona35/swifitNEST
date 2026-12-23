@@ -1315,16 +1315,16 @@ export class NamumarkParser {
         if (localUrl) safeSrc = sanitizeExternalUrl(localUrl);
       }
       if (safeSrc) {
+        const imgClasses = ["nm-image"];
         const imgStyles: string[] = [];
-        let alignClass = "";
         let alt = imgTarget;
         if (rawLabel) {
           const opts = rawLabel.split("&");
           for (const opt of opts) {
-            const [k, v] = opt.split("=");
-            if (k && v) {
-              const key = k.trim().toLowerCase();
-              const rawVal = v.trim();
+            const eqIdx = opt.indexOf("=");
+            if (eqIdx > 0) {
+              const key = opt.slice(0, eqIdx).trim().toLowerCase();
+              const rawVal = opt.slice(eqIdx + 1).trim();
               if (key === "width") {
                 const val = sanitizeSize(rawVal);
                 if (val) imgStyles.push(`width: ${val}`);
@@ -1335,7 +1335,12 @@ export class NamumarkParser {
                 const val = sanitizeSize(rawVal);
                 if (val) imgStyles.push(`border-radius: ${val}`);
               } else if (key === "align" && /^(left|center|right)$/i.test(rawVal)) {
-                alignClass = ` nm-img-align-${rawVal.toLowerCase()}`;
+                imgClasses.push(`nm-img-align-${rawVal.toLowerCase()}`);
+              } else if (key === "theme" && /^(light|dark)$/i.test(rawVal)) {
+                imgClasses.push(`nm-theme-${rawVal.toLowerCase()}`);
+              } else if (key === "bgcolor") {
+                const c = parseDualColor(rawVal);
+                if (c) buildDualColorStyle("background-color", c.light, c.dark, imgClasses, imgStyles);
               }
             } else if (opt.trim()) {
               alt = opt.trim();
@@ -1343,7 +1348,7 @@ export class NamumarkParser {
           }
         }
         const styleAttr = imgStyles.length > 0 ? ` style="${escapeAttr(imgStyles.join("; "))}"` : "";
-        return `<img class="nm-image${alignClass}" src="${escapeAttr(safeSrc)}" alt="${escapeAttr(alt)}" loading="lazy"${styleAttr} />`;
+        return `<img class="${imgClasses.join(" ")}" src="${escapeAttr(safeSrc)}" alt="${escapeAttr(alt)}" loading="lazy"${styleAttr} />`;
       }
     }
 
@@ -1527,11 +1532,31 @@ export class NamumarkParser {
       return `<ruby class="nm-ruby">${this.parseInline(base)}<rp>(</rp><rt${colorStyle}>${escapeHtml(rt)}</rt><rp>)</rp></ruby>`;
     }
 
-    // [youtube(VIDEO_ID)]
-    const ytMatch = /^youtube\(([a-zA-Z0-9_-]{6,20})(?:,.*)?\)$/i.exec(trimmed);
+    // [youtube(VIDEO_ID, width=..., height=..., start=..., end=...)]
+    const ytMatch = /^youtube\(([a-zA-Z0-9_-]{6,20})(?:,(.*))?\)$/i.exec(trimmed);
     if (ytMatch) {
       const videoId = ytMatch[1];
-      return `<div class="nm-youtube"><iframe src="https://www.youtube-nocookie.com/embed/${escapeAttr(videoId)}" title="YouTube video" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen loading="lazy"></iframe></div>`;
+      const optStr = ytMatch[2] || "";
+      const wrapStyles: string[] = [];
+      const queryParams: string[] = [];
+      for (const part of optStr.split(",")) {
+        const eq = part.indexOf("=");
+        if (eq <= 0) continue;
+        const k = part.slice(0, eq).trim().toLowerCase();
+        const v = part.slice(eq + 1).trim();
+        if (k === "width") {
+          const s = sanitizeSize(v);
+          if (s) wrapStyles.push(`max-width: ${s}`);
+        } else if (k === "height") {
+          const s = sanitizeSize(v);
+          if (s) wrapStyles.push(`height: ${s}; aspect-ratio: auto`);
+        } else if ((k === "start" || k === "end") && /^\d+$/.test(v)) {
+          queryParams.push(`${k}=${v}`);
+        }
+      }
+      const qs = queryParams.length > 0 ? `?${queryParams.join("&")}` : "";
+      const styleAttr = wrapStyles.length > 0 ? ` style="${escapeAttr(wrapStyles.join("; "))}"` : "";
+      return `<div class="nm-youtube"${styleAttr}><iframe src="https://www.youtube-nocookie.com/embed/${escapeAttr(videoId)}${qs}" title="YouTube video" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen loading="lazy"></iframe></div>`;
     }
 
     // [vimeo(VIDEO_ID)]
@@ -1621,8 +1646,30 @@ export class NamumarkParser {
     }
   }
 
+  private splitIncludeArgs(argsRaw: string): string[] {
+    const parts: string[] = [];
+    let current = "";
+    for (let i = 0; i < argsRaw.length; i++) {
+      if (argsRaw[i] === "\\" && i + 1 < argsRaw.length && argsRaw[i + 1] === ",") {
+        current += ",";
+        i++;
+        continue;
+      }
+      if (argsRaw[i] === ",") {
+        parts.push(current.trim());
+        current = "";
+        continue;
+      }
+      current += argsRaw[i];
+    }
+    if (current.trim().length > 0 || parts.length > 0) {
+      parts.push(current.trim());
+    }
+    return parts;
+  }
+
   private renderInclude(argsRaw: string): string {
-    const parts = argsRaw.split(",").map((s) => s.trim());
+    const parts = this.splitIncludeArgs(argsRaw);
     const targetTitle = normalizeTitle(parts[0] || "");
     if (!targetTitle) return "";
 

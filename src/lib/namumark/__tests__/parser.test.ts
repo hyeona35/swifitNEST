@@ -206,4 +206,21 @@ const x = 1 < 2;
     expect(res.html).toContain("player.vimeo.com/video/123456");
     expect(res.html).toContain("embed.nicovideo.jp/watch/sm9999");
   });
+
+  it("supports theme=light/dark & bgcolor on images, YouTube start/width options, and escaped commas in [include]", () => {
+    const templates: Record<string, string> = {
+      "틀:쉼표": "메시지: @msg@",
+    };
+    const res = renderNamumark(
+      `[[파일:https://example.com/a.png|theme=dark&bgcolor=#ffffff&width=200]]
+[youtube(dQw4w9WgXcQ, width=560, start=30, end=90)]
+[include(틀:쉼표, msg=하나\\, 둘\\, 셋)]`,
+      { resolveInclude: (t) => templates[t] ?? null },
+    );
+    expect(res.html).toContain("nm-theme-dark");
+    expect(res.html).toContain("background-color: #ffffff");
+    expect(res.html).toContain("max-width: 560px");
+    expect(res.html).toContain("embed/dQw4w9WgXcQ?start=30&end=90");
+    expect(res.html).toContain("메시지: 하나, 둘, 셋");
+  });
 });
