@@ -2498,6 +2498,10 @@ html[data-theme="dark"] .nm-theme-dark.nm-img-align-right {
   display: block;
 }
 
+.nm-keepall {
+  word-break: keep-all;
+}
+
 html[data-theme="dark"] .nm-wiki-dark-color {
   color: var(--nm-wd-color) !important;
 }

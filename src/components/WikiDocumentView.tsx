@@ -52,7 +52,11 @@ export function WikiDocumentView({
 
   // Follow #redirect unless ?noredirect=1 or viewing an old revision
   if (doc && doc.redirect_target && !noRedirect && !requestedRev) {
-    redirect(`${wikiHref(doc.redirect_target)}?from=${encodeURIComponent(title)}`);
+    const hashIdx = doc.redirect_target.indexOf("#");
+    const targetDoc = hashIdx === -1 ? doc.redirect_target : doc.redirect_target.slice(0, hashIdx);
+    const targetAnchor = hashIdx === -1 ? "" : doc.redirect_target.slice(hashIdx + 1);
+    const anchorSuffix = targetAnchor ? `#${encodeURIComponent(targetAnchor)}` : "";
+    redirect(`${wikiHref(targetDoc)}?from=${encodeURIComponent(title)}${anchorSuffix}`);
   }
 
   let displayContent: string | null = null;

@@ -38,6 +38,7 @@ interface ParsedTableCell {
   width: string | null;
   height: string | null;
   nopad: boolean;
+  keepall: boolean;
   colIndex: number;
 }
 
@@ -210,19 +211,24 @@ export class NamumarkParser {
     if (firstNonEmptyLine) {
       const redirMatch = REDIRECT_RE.exec(firstNonEmptyLine.trim());
       if (redirMatch) {
-        const target = normalizeTitle(redirMatch[1]);
-        this.redirect = target;
+        const rawTarget = redirMatch[1].trim();
+        const hashIdx = rawTarget.indexOf("#");
+        const docPart = hashIdx === -1 ? rawTarget : rawTarget.slice(0, hashIdx);
+        const anchorPart = hashIdx === -1 ? "" : rawTarget.slice(hashIdx + 1).trim();
+        const target = normalizeTitle(docPart);
+        const fullTarget = anchorPart ? `${target}#${anchorPart}` : target;
+        this.redirect = fullTarget;
         this.links.add(target);
-        const href = wikiHref(target);
+        const href = `${wikiHref(target)}${anchorPart ? `#${encodeURIComponent(anchorPart)}` : ""}`;
         return {
-          html: `<div class="nm-redirect-box">이 문서는 <a class="wiki-link" href="${escapeAttr(href)}">${escapeHtml(target)}</a> 문서로 넘겨줍니다.</div>`,
+          html: `<div class="nm-redirect-box">이 문서는 <a class="wiki-link" href="${escapeAttr(href)}">${escapeHtml(fullTarget)}</a> 문서로 넘겨줍니다.</div>`,
           headings: [],
           footnotes: [],
           categories: [],
           categoryRefs: [],
           links: Array.from(this.links),
           includes: [],
-          redirect: target,
+          redirect: fullTarget,
         };
       }
     }
@@ -496,7 +502,11 @@ export class NamumarkParser {
       return null;
     }
 
-    const nextIndex = startIdx + consumedNewlines + 1;
+    let nextIndex = startIdx + consumedNewlines + 1;
+    if (trailingOnCloseLine.length > 0) {
+      lines[startIdx + consumedNewlines] = trailingOnCloseLine;
+      nextIndex = startIdx + consumedNewlines;
+    }
 
     // #!if condition\nbody
     const ifMatch = /^#!if\s+([^\n]+)\n?([\s\S]*)$/i.exec(inner);
@@ -641,17 +651,25 @@ export class NamumarkParser {
     const colBgMap = new Map<number, { light: string; dark: string | null }>();
     const colColorMap = new Map<number, { light: string; dark: string | null }>();
     const colAlignMap = new Map<number, "left" | "center" | "right">();
+    const colKeepallSet = new Set<number>();
 
-    const parsedRows: (ParsedTableRow & { rowTextAlign: "left" | "center" | "right" | null })[] = [];
+    const parsedRows: (ParsedTableRow & {
+      rowTextAlign: "left" | "center" | "right" | null;
+      rowKeepall: boolean;
+    })[] = [];
 
     for (const rawRow of rawRows) {
-      const rowObj: ParsedTableRow & { rowTextAlign: "left" | "center" | "right" | null } = {
+      const rowObj: ParsedTableRow & {
+        rowTextAlign: "left" | "center" | "right" | null;
+        rowKeepall: boolean;
+      } = {
         cells: [],
         rowbgcolor: null,
         rowbgcolorDark: null,
         rowcolor: null,
         rowcolorDark: null,
         rowTextAlign: null,
+        rowKeepall: false,
       };
 
       // Split row into cells respecting || delimiters (and consecutive |||| for colspan)
@@ -671,9 +689,13 @@ export class NamumarkParser {
         }
         let colspan = pipes;
 
-        // Read cell content until next || (not inside {{{...}}} or [[...]])
+        // Read cell content until next || (not inside {{{...}}}, [[...]], or backslash-escaped)
         const cellStart = pos;
         while (pos < body.length) {
+          if (body[pos] === "\\" && pos + 1 < body.length) {
+            pos += 2;
+            continue;
+          }
           if (body.startsWith("{{{", pos)) {
             const endB = findBalancedTripleBraces(body, pos);
             if (endB !== -1) {
@@ -707,6 +729,7 @@ export class NamumarkParser {
         let width: string | null = null;
         let height: string | null = null;
         let nopad = false;
+        let keepall = false;
 
         while (cellRaw.startsWith("<")) {
           const closeAngle = cellRaw.indexOf(">");
@@ -737,8 +760,12 @@ export class NamumarkParser {
             align = "right";
           } else if (token.toLowerCase() === "nopad") {
             nopad = true;
-          } else if (/^(?:keepall|rowkeepall|colkeepall)$/i.test(token)) {
-            // Handled cleanly via default keep-all table cell CSS
+          } else if (token.toLowerCase() === "keepall") {
+            keepall = true;
+          } else if (token.toLowerCase() === "rowkeepall") {
+            rowObj.rowKeepall = true;
+          } else if (token.toLowerCase() === "colkeepall") {
+            colKeepallSet.add(colCursor);
           } else if (token.startsWith("#")) {
             const parsed = parseDualColor(token);
             if (parsed) {
@@ -857,6 +884,7 @@ export class NamumarkParser {
           width,
           height,
           nopad,
+          keepall,
           colIndex: colCursor,
         });
         colCursor += colspan;
@@ -889,6 +917,10 @@ export class NamumarkParser {
           .map((cell) => {
             const cellClasses: string[] = ["nm-td"];
             const cellStyles: string[] = [];
+
+            if (cell.keepall || row.rowKeepall || colKeepallSet.has(cell.colIndex)) {
+              cellClasses.push("nm-keepall");
+            }
 
             const colBg = colBgMap.get(cell.colIndex);
             const colClr = colColorMap.get(cell.colIndex);
@@ -1255,11 +1287,71 @@ export class NamumarkParser {
       }
     }
 
-    // Inline #!wiki style="..."
-    const inlineWikiMatch = /^#!wiki\s+style="([^"]*)"\s+([\s\S]+)$/i.exec(inner);
+    // Inline #!if condition\nbody (e.g., inside table cells or paragraphs)
+    const inlineIfMatch = /^#!if\s+([^\n]+)\n([\s\S]*)$/i.exec(inner);
+    if (inlineIfMatch) {
+      const passed = this.evaluateIfCondition(inlineIfMatch[1].trim());
+      if (!passed) return "";
+      const bodyRaw = inlineIfMatch[2] || "";
+      return bodyRaw.includes("\n") ? this.parseBlocks(bodyRaw, false) : this.parseInline(bodyRaw.trim());
+    }
+
+    // Inline #!folding title\nbody (e.g., inside table cells)
+    const inlineFoldMatch = /^#!folding(?:\s+([^\n]*))?\n([\s\S]*)$/i.exec(inner);
+    if (inlineFoldMatch) {
+      const titleRaw = (inlineFoldMatch[1] || "펼치기 · 접기").trim() || "펼치기 · 접기";
+      const bodyRaw = inlineFoldMatch[2] || "";
+      const titleHtml = this.parseInline(titleRaw);
+      const bodyHtml = this.parseBlocks(bodyRaw, false);
+      return `<details class="nm-folding"><summary class="nm-folding-summary">${titleHtml}</summary><div class="nm-folding-body">${bodyHtml}</div></details>`;
+    }
+
+    // Inline #!wiki [style="..."] [dark-style="..."] body
+    const inlineWikiMatch = /^#!wiki\s+([^\n]*?)(?:\n([\s\S]*)|(?<=["'])\s+([\s\S]+))$/i.exec(inner);
     if (inlineWikiMatch) {
-      const safeStyle = sanitizeInlineStyle(inlineWikiMatch[1]);
-      return `<span class="nm-inline-wiki" style="${escapeAttr(safeStyle)}">${this.parseInline(inlineWikiMatch[2])}</span>`;
+      const header = inlineWikiMatch[1] || "";
+      const bodyRaw = inlineWikiMatch[2] ?? inlineWikiMatch[3] ?? "";
+      const classes = ["nm-inline-wiki"];
+      const styles: string[] = [];
+
+      const lightStyleMatch =
+        /(?:^|\s)style\s*=\s*"([^"]*)"/i.exec(header) ||
+        /(?:^|\s)style\s*=\s*'([^']*)'/i.exec(header);
+      if (lightStyleMatch) {
+        const safe = sanitizeInlineStyle(lightStyleMatch[1]);
+        if (safe) styles.push(safe);
+      }
+
+      const darkStyleMatch =
+        /dark-style\s*=\s*"([^"]*)"/i.exec(header) ||
+        /dark-style\s*=\s*'([^']*)'/i.exec(header);
+      if (darkStyleMatch) {
+        const safeDark = sanitizeInlineStyle(darkStyleMatch[1]);
+        if (safeDark) {
+          for (const decl of safeDark.split(";")) {
+            const c = decl.indexOf(":");
+            if (c <= 0) continue;
+            const p = decl.slice(0, c).trim().toLowerCase();
+            const v = decl.slice(c + 1).trim();
+            if (p === "color") {
+              classes.push("nm-wiki-dark-color");
+              styles.push(`--nm-wd-color: ${v}`);
+            } else if (p === "background-color" || p === "background") {
+              classes.push("nm-wiki-dark-bg");
+              styles.push(`--nm-wd-bg: ${v}`);
+            } else if (p === "border-color") {
+              classes.push("nm-wiki-dark-border");
+              styles.push(`--nm-wd-border: ${v}`);
+            }
+          }
+        }
+      }
+
+      const styleAttr = styles.length > 0 ? ` style="${escapeAttr(styles.join("; "))}"` : "";
+      const renderedBody = bodyRaw.includes("\n")
+        ? this.parseBlocks(bodyRaw, false)
+        : this.parseInline(bodyRaw);
+      return `<span class="${classes.join(" ")}"${styleAttr}>${renderedBody}</span>`;
     }
 
     // Raw literal / inline code
@@ -1511,13 +1603,14 @@ export class NamumarkParser {
       if (dday !== null) return `<span class="nm-macro-dday">${escapeHtml(dday)}</span>`;
     }
 
-    // [ruby(text, ruby=reading, color=#hex)]
+    // [ruby(text, ruby=reading, color=#light,#dark)]
     const rubyMatch = /^ruby\((.+)\)$/i.exec(trimmed);
     if (rubyMatch) {
-      const parts = rubyMatch[1].split(",").map((p) => p.trim());
+      const parts = rubyMatch[1].split(/,(?=\s*[a-zA-Z]+\s*=)/).map((p) => p.trim());
       const base = parts[0] || "";
       let rt = "";
-      let colorStyle = "";
+      const rtClasses: string[] = [];
+      const rtStyles: string[] = [];
       for (const p of parts.slice(1)) {
         const kv = /^([a-zA-Z]+)\s*=\s*(.+)$/.exec(p);
         if (!kv) continue;
@@ -1526,58 +1619,46 @@ export class NamumarkParser {
         if (k === "ruby") rt = v;
         if (k === "color") {
           const parsed = parseDualColor(v);
-          if (parsed) colorStyle = ` style="color: ${escapeAttr(parsed.light)}"`;
+          if (parsed) {
+            buildDualColorStyle("color", parsed.light, parsed.dark, rtClasses, rtStyles);
+          }
         }
       }
-      return `<ruby class="nm-ruby">${this.parseInline(base)}<rp>(</rp><rt${colorStyle}>${escapeHtml(rt)}</rt><rp>)</rp></ruby>`;
+      const rtClassAttr = rtClasses.length > 0 ? ` class="${rtClasses.join(" ")}"` : "";
+      const rtStyleAttr = rtStyles.length > 0 ? ` style="${escapeAttr(rtStyles.join("; "))}"` : "";
+      return `<ruby class="nm-ruby">${this.parseInline(base)}<rp>(</rp><rt${rtClassAttr}${rtStyleAttr}>${escapeHtml(rt)}</rt><rp>)</rp></ruby>`;
     }
 
     // [youtube(VIDEO_ID, width=..., height=..., start=..., end=...)]
     const ytMatch = /^youtube\(([a-zA-Z0-9_-]{6,20})(?:,(.*))?\)$/i.exec(trimmed);
     if (ytMatch) {
       const videoId = ytMatch[1];
-      const optStr = ytMatch[2] || "";
-      const wrapStyles: string[] = [];
-      const queryParams: string[] = [];
-      for (const part of optStr.split(",")) {
-        const eq = part.indexOf("=");
-        if (eq <= 0) continue;
-        const k = part.slice(0, eq).trim().toLowerCase();
-        const v = part.slice(eq + 1).trim();
-        if (k === "width") {
-          const s = sanitizeSize(v);
-          if (s) wrapStyles.push(`max-width: ${s}`);
-        } else if (k === "height") {
-          const s = sanitizeSize(v);
-          if (s) wrapStyles.push(`height: ${s}; aspect-ratio: auto`);
-        } else if ((k === "start" || k === "end") && /^\d+$/.test(v)) {
-          queryParams.push(`${k}=${v}`);
-        }
-      }
-      const qs = queryParams.length > 0 ? `?${queryParams.join("&")}` : "";
-      const styleAttr = wrapStyles.length > 0 ? ` style="${escapeAttr(wrapStyles.join("; "))}"` : "";
+      const { styleAttr, qs } = this.parseVideoOptions(ytMatch[2] || "", true);
       return `<div class="nm-youtube"${styleAttr}><iframe src="https://www.youtube-nocookie.com/embed/${escapeAttr(videoId)}${qs}" title="YouTube video" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen loading="lazy"></iframe></div>`;
     }
 
-    // [vimeo(VIDEO_ID)]
-    const vimeoMatch = /^vimeo\((\d{4,16})(?:,.*)?\)$/i.exec(trimmed);
+    // [vimeo(VIDEO_ID, width=..., height=...)]
+    const vimeoMatch = /^vimeo\((\d{4,16})(?:,(.*))?\)$/i.exec(trimmed);
     if (vimeoMatch) {
       const videoId = vimeoMatch[1];
-      return `<div class="nm-youtube"><iframe src="https://player.vimeo.com/video/${escapeAttr(videoId)}" title="Vimeo video" frameborder="0" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen loading="lazy"></iframe></div>`;
+      const { styleAttr } = this.parseVideoOptions(vimeoMatch[2] || "", false);
+      return `<div class="nm-youtube"${styleAttr}><iframe src="https://player.vimeo.com/video/${escapeAttr(videoId)}" title="Vimeo video" frameborder="0" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen loading="lazy"></iframe></div>`;
     }
 
-    // [kakaotv(VIDEO_ID)]
-    const kakaoMatch = /^kakaotv\(([a-zA-Z0-9_-]{4,24})(?:,.*)?\)$/i.exec(trimmed);
+    // [kakaotv(VIDEO_ID, width=..., height=...)]
+    const kakaoMatch = /^kakaotv\(([a-zA-Z0-9_-]{4,24})(?:,(.*))?\)$/i.exec(trimmed);
     if (kakaoMatch) {
       const videoId = kakaoMatch[1];
-      return `<div class="nm-youtube"><iframe src="https://play-tv.kakao.com/embed/player/cliplink/${escapeAttr(videoId)}" title="KakaoTV video" frameborder="0" allowfullscreen loading="lazy"></iframe></div>`;
+      const { styleAttr } = this.parseVideoOptions(kakaoMatch[2] || "", false);
+      return `<div class="nm-youtube"${styleAttr}><iframe src="https://play-tv.kakao.com/embed/player/cliplink/${escapeAttr(videoId)}" title="KakaoTV video" frameborder="0" allowfullscreen loading="lazy"></iframe></div>`;
     }
 
-    // [nico(smVIDEO_ID)]
-    const nicoMatch = /^nico\(((?:sm|nm|so)\d{1,14})(?:,.*)?\)$/i.exec(trimmed);
+    // [nico(smVIDEO_ID, width=..., height=...)]
+    const nicoMatch = /^nico\(((?:sm|nm|so)\d{1,14})(?:,(.*))?\)$/i.exec(trimmed);
     if (nicoMatch) {
       const videoId = nicoMatch[1];
-      return `<div class="nm-youtube"><iframe src="https://embed.nicovideo.jp/watch/${escapeAttr(videoId)}" title="Niconico video" frameborder="0" allowfullscreen loading="lazy"></iframe></div>`;
+      const { styleAttr } = this.parseVideoOptions(nicoMatch[2] || "", false);
+      return `<div class="nm-youtube"${styleAttr}><iframe src="https://embed.nicovideo.jp/watch/${escapeAttr(videoId)}" title="Niconico video" frameborder="0" allowfullscreen loading="lazy"></iframe></div>`;
     }
 
     // [include(틀:문서명, key=val, ...)]
@@ -1587,6 +1668,30 @@ export class NamumarkParser {
     }
 
     return null;
+  }
+
+  private parseVideoOptions(optStr: string, allowTimeRange: boolean): { styleAttr: string; qs: string } {
+    const wrapStyles: string[] = [];
+    const queryParams: string[] = [];
+    for (const part of optStr.split(",")) {
+      const eq = part.indexOf("=");
+      if (eq <= 0) continue;
+      const k = part.slice(0, eq).trim().toLowerCase();
+      const v = part.slice(eq + 1).trim();
+      if (k === "width") {
+        const s = sanitizeSize(v);
+        if (s) wrapStyles.push(`max-width: ${s}`);
+      } else if (k === "height") {
+        const s = sanitizeSize(v);
+        if (s) wrapStyles.push(`height: ${s}; aspect-ratio: auto`);
+      } else if (allowTimeRange && (k === "start" || k === "end") && /^\d+$/.test(v)) {
+        queryParams.push(`${k}=${v}`);
+      }
+    }
+    return {
+      styleAttr: wrapStyles.length > 0 ? ` style="${escapeAttr(wrapStyles.join("; "))}"` : "",
+      qs: queryParams.length > 0 ? `?${queryParams.join("&")}` : "",
+    };
   }
 
   private evaluateIfCondition(expr: string): boolean {
@@ -1602,13 +1707,23 @@ export class NamumarkParser {
       return andParts.every((part) => this.evaluateIfCondition(part));
     }
 
-    // Comparison: var == "val", var != "val", var == null, var != null
-    const cmpMatch = /^([a-zA-Z0-9_가-힣.-]+)\s*(==|!=)\s*(.+)$/.exec(expr);
+    // Comparison: var == "val", var != "val", var >= 10, var <= 5, var > 0, var < 3
+    const cmpMatch = /^([a-zA-Z0-9_가-힣.-]+)\s*(==|!=|>=|<=|>|<)\s*(.+)$/.exec(expr);
     if (cmpMatch) {
       const key = cmpMatch[1].trim();
       const op = cmpMatch[2];
       const rawRhs = cmpMatch[3].trim();
       const actual = Object.prototype.hasOwnProperty.call(params, key) ? params[key] : null;
+
+      if (op === ">" || op === "<" || op === ">=" || op === "<=") {
+        const lhsNum = Number(actual);
+        const rhsNum = Number(rawRhs.replace(/^["']|["']$/g, ""));
+        if (!Number.isFinite(lhsNum) || !Number.isFinite(rhsNum)) return false;
+        if (op === ">") return lhsNum > rhsNum;
+        if (op === "<") return lhsNum < rhsNum;
+        if (op === ">=") return lhsNum >= rhsNum;
+        return lhsNum <= rhsNum;
+      }
 
       if (rawRhs === "null") {
         const isNull = actual === null || actual === "";

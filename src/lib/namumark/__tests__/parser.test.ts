@@ -223,4 +223,29 @@ const x = 1 < 2;
     expect(res.html).toContain("embed/dQw4w9WgXcQ?start=30&end=90");
     expect(res.html).toContain("메시지: 하나, 둘, 셋");
   });
+
+  it("supports inline #!if (with numeric ops), #!folding inside tables, keepall, escaped pipes, anchor redirects, dual-color ruby, and vimeo width", () => {
+    const templates: Record<string, string> = {
+      "틀:등급": `||<keepall> 등급 || {{{#!if score >= 90\n우수\n}}}{{{#!if score < 90\n보통\n}}} ||
+|| 파이프 \\|\\| 유지 || {{{#!folding 더보기\n숨겨진 내용\n}}} ||`,
+    };
+    const res = renderNamumark(
+      `[include(틀:등급, score=95)]
+[ruby(漢字, ruby=한자, color=#111111,#eeeeee)]
+[vimeo(987654, width=480)]`,
+      { resolveInclude: (t) => templates[t] ?? null },
+    );
+    expect(res.html).toContain("nm-keepall");
+    expect(res.html).toContain("우수");
+    expect(res.html).not.toContain("보통");
+    expect(res.html).toContain("파이프 || 유지");
+    expect(res.html).toContain("nm-folding");
+    expect(res.html).toContain("nm-dual-color");
+    expect(res.html).toContain("max-width: 480px");
+
+    const redir = renderNamumark("#redirect 나무위키#s-2.1");
+    expect(redir.redirect).toBe("나무위키#s-2.1");
+    expect(redir.links).toEqual(["나무위키"]);
+    expect(redir.html).toContain("#s-2.1");
+  });
 });
