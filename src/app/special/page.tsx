@@ -8,6 +8,7 @@ import {
   FilePlus2,
   FileStack,
   FolderX,
+  GitPullRequest,
   History,
   MessageSquare,
   Minimize2,
@@ -87,6 +88,12 @@ const SPECIAL_GROUPS: { group: string; items: SpecialLinkItem[] }[] = [
         title: "최근 토론",
         desc: "진행 중이거나 최근 활동이 있었던 토론 스레드 목록",
         icon: <MessageSquare size={16} />,
+      },
+      {
+        href: "/edit-requests",
+        title: "편집 요청",
+        desc: "잠금 문서 등에 제출된 수정 제안을 검토하고 승인·반려",
+        icon: <GitPullRequest size={16} />,
       },
       {
         href: "/stats",

@@ -158,6 +158,23 @@ function initSchema(db: DatabaseSync) {
     );
 
     CREATE INDEX IF NOT EXISTS idx_comments_disc ON discussion_comments(discussion_id, comment_number ASC);
+
+    CREATE TABLE IF NOT EXISTS edit_requests (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      document_title TEXT NOT NULL,
+      base_revision INTEGER NOT NULL DEFAULT 0,
+      proposed_content TEXT NOT NULL,
+      summary TEXT NOT NULL DEFAULT '',
+      author TEXT NOT NULL DEFAULT '익명',
+      status TEXT NOT NULL DEFAULT 'open',
+      reviewer TEXT,
+      review_comment TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_edit_requests_status ON edit_requests(status, id DESC);
+    CREATE INDEX IF NOT EXISTS idx_edit_requests_doc ON edit_requests(document_title, id DESC);
   `);
 
   // Safe migration for existing SQLite databases created before document lock / link_type support
@@ -267,6 +284,7 @@ export interface SaveDocumentInput {
   author?: string;
   baseRevision?: number | null;
   actionOverride?: "create" | "edit" | "revert" | "restore";
+  bypassLock?: boolean;
 }
 
 function saveDocumentInternal(db: DatabaseSync, input: SaveDocumentInput): WikiDocument {
@@ -285,7 +303,7 @@ function saveDocumentInternal(db: DatabaseSync, input: SaveDocumentInput): WikiD
   const existingRow = db.prepare("SELECT * FROM documents WHERE title = ?").get(title);
   const existing = existingRow ? toPlain<WikiDocument>(existingRow) : null;
 
-  if (existing && !existing.is_deleted && existing.is_locked) {
+  if (existing && !existing.is_deleted && existing.is_locked && !input.bypassLock) {
     throw new Error(
       `편집 보호(잠금) 상태인 문서입니다.${existing.lock_reason ? ` (사유: ${existing.lock_reason})` : ""}`,
     );
@@ -1178,6 +1196,147 @@ export function exportAllDocuments(): Pick<
     )
     .all();
   return toPlainList(rows);
+}
+
+export interface WikiEditRequest {
+  id: number;
+  document_title: string;
+  base_revision: number;
+  proposed_content: string;
+  summary: string;
+  author: string;
+  status: "open" | "accepted" | "rejected";
+  reviewer: string | null;
+  review_comment: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export function createEditRequest(input: {
+  documentTitle: string;
+  proposedContent: string;
+  summary?: string;
+  author?: string;
+}): WikiEditRequest {
+  const db = getDb();
+  const title = normalizeTitle(input.documentTitle);
+  if (!title) throw new Error("문서 제목이 필요합니다.");
+  const content = input.proposedContent.replace(/\r\n/g, "\n");
+  const summary = (input.summary || "").trim();
+  const author = (input.author || "익명").trim() || "익명";
+  const now = new Date().toISOString();
+
+  const existing = getDocument(title);
+  const baseRevision = existing ? existing.revision : 0;
+
+  if (existing && existing.content === content) {
+    throw new Error("원본 문서와 동일한 내용으로는 편집 요청을 생성할 수 없습니다.");
+  }
+
+  const res = db
+    .prepare(
+      `INSERT INTO edit_requests (document_title, base_revision, proposed_content, summary, author, status, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, 'open', ?, ?)`,
+    )
+    .run(title, baseRevision, content, summary, author, now, now);
+
+  const row = db
+    .prepare("SELECT * FROM edit_requests WHERE id = ?")
+    .get(Number(res.lastInsertRowid));
+  return toPlain<WikiEditRequest>(row);
+}
+
+export function getEditRequests(opts: {
+  documentTitle?: string;
+  status?: "all" | "open" | "accepted" | "rejected";
+  limit?: number;
+} = {}): WikiEditRequest[] {
+  const db = getDb();
+  const where: string[] = [];
+  const params: (string | number)[] = [];
+
+  if (opts.documentTitle) {
+    where.push("document_title = ?");
+    params.push(normalizeTitle(opts.documentTitle));
+  }
+  if (opts.status && opts.status !== "all") {
+    where.push("status = ?");
+    params.push(opts.status);
+  }
+
+  const whereSql = where.length > 0 ? `WHERE ${where.join(" AND ")}` : "";
+  params.push(opts.limit ?? 60);
+  const rows = db
+    .prepare(`SELECT * FROM edit_requests ${whereSql} ORDER BY id DESC LIMIT ?`)
+    .all(...params);
+  return toPlainList<WikiEditRequest>(rows);
+}
+
+export function getEditRequestById(id: number): WikiEditRequest | null {
+  const db = getDb();
+  const row = db.prepare("SELECT * FROM edit_requests WHERE id = ?").get(id);
+  return row ? toPlain<WikiEditRequest>(row) : null;
+}
+
+export function acceptEditRequest(input: {
+  id: number;
+  reviewer?: string;
+  reviewComment?: string;
+}): { request: WikiEditRequest; document: WikiDocument } {
+  const db = getDb();
+  const req = getEditRequestById(input.id);
+  if (!req) throw new Error("편집 요청을 찾을 수 없습니다.");
+  if (req.status !== "open") throw new Error("이미 처리된 편집 요청입니다.");
+
+  const reviewer = (input.reviewer || "관리자").trim() || "관리자";
+  const comment = (input.reviewComment || "").trim() || null;
+  const now = new Date().toISOString();
+
+  const mergedSummary = req.summary
+    ? `[편집 요청 #${req.id} 승인] ${req.summary}`
+    : `[편집 요청 #${req.id} 승인] ${req.author}의 제안 반영`;
+
+  const savedDoc = saveDocumentInternal(db, {
+    title: req.document_title,
+    content: req.proposed_content,
+    summary: mergedSummary,
+    author: req.author,
+    bypassLock: true,
+  });
+
+  db.prepare(
+    `UPDATE edit_requests
+     SET status = 'accepted', reviewer = ?, review_comment = ?, updated_at = ?
+     WHERE id = ?`,
+  ).run(reviewer, comment, now, req.id);
+
+  return {
+    request: getEditRequestById(req.id)!,
+    document: savedDoc,
+  };
+}
+
+export function rejectEditRequest(input: {
+  id: number;
+  reviewer?: string;
+  reviewComment?: string;
+}): WikiEditRequest {
+  const db = getDb();
+  const req = getEditRequestById(input.id);
+  if (!req) throw new Error("편집 요청을 찾을 수 없습니다.");
+  if (req.status !== "open") throw new Error("이미 처리된 편집 요청입니다.");
+
+  const reviewer = (input.reviewer || "관리자").trim() || "관리자";
+  const comment = (input.reviewComment || "").trim() || null;
+  const now = new Date().toISOString();
+
+  db.prepare(
+    `UPDATE edit_requests
+     SET status = 'rejected', reviewer = ?, review_comment = ?, updated_at = ?
+     WHERE id = ?`,
+  ).run(reviewer, comment, now, req.id);
+
+  return getEditRequestById(req.id)!;
 }
 
 export function resetDbForTesting() {

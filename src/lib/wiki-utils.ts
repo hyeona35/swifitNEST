@@ -49,7 +49,17 @@ export function decodeWikiSlug(segments: string[] | string): string {
 
 export function wikiHref(
   title: string,
-  prefix: "/w" | "/edit" | "/history" | "/diff" | "/backlink" | "/discuss" | "/raw" | "/move" = "/w",
+  prefix:
+    | "/w"
+    | "/edit"
+    | "/edit-request"
+    | "/history"
+    | "/diff"
+    | "/backlink"
+    | "/discuss"
+    | "/raw"
+    | "/move"
+    | "/contribution" = "/w",
 ): string {
   return `${prefix}/${encodeWikiTitle(title)}`;
 }

@@ -1,18 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  acceptEditRequest,
   addDiscussionComment,
   createDiscussion,
+  createEditRequest,
   deleteDocument,
   getAuthorContributions,
   getBacklinks,
   getDocument,
   getDiscussionWithComments,
+  getEditRequests,
   getOrphanedPages,
   getRevisions,
   getUncategorizedPages,
   getWantedPages,
   getWikiStats,
   moveDocument,
+  rejectEditRequest,
   resetDbForTesting,
   revertDocument,
   saveDocument,
@@ -189,5 +193,52 @@ describe("Wiki SQLite DB Layer", () => {
     expect(getBacklinks("대상문서", "link").map((b) => b.title)).toEqual(["일반참조"]);
     expect(getBacklinks("대상문서", "redirect").map((b) => b.title)).toEqual(["넘겨주기문서"]);
     expect(getBacklinks("대상문서", "include").map((b) => b.title)).toEqual(["틀포함문서"]);
+  });
+
+  it("supports edit requests on locked documents (create, accept bypassing lock, reject)", () => {
+    saveDocument({
+      title: "잠금문서",
+      content: "원본 내용",
+      author: "관리자",
+    });
+    setDocumentLock("잠금문서", true, "편집 보호 테스트");
+
+    const req1 = createEditRequest({
+      documentTitle: "잠금문서",
+      proposedContent: "원본 내용\n추가된 문단",
+      summary: "오탈자 및 문단 보강",
+      author: "기여자A",
+    });
+    expect(req1.status).toBe("open");
+    expect(req1.base_revision).toBe(1);
+
+    const req2 = createEditRequest({
+      documentTitle: "잠금문서",
+      proposedContent: "반려될 내용",
+      summary: "불필요한 수정",
+      author: "기여자B",
+    });
+
+    expect(getEditRequests({ documentTitle: "잠금문서", status: "open" })).toHaveLength(2);
+
+    const accepted = acceptEditRequest({
+      id: req1.id,
+      reviewer: "관리자",
+      reviewComment: "유용한 보강입니다.",
+    });
+    expect(accepted.request.status).toBe("accepted");
+    expect(accepted.document.revision).toBe(2);
+    expect(accepted.document.content).toBe("원본 내용\n추가된 문단");
+    expect(accepted.document.is_locked).toBe(1);
+
+    const rejected = rejectEditRequest({
+      id: req2.id,
+      reviewer: "관리자",
+      reviewComment: "중복 제안",
+    });
+    expect(rejected.status).toBe("rejected");
+    expect(rejected.review_comment).toBe("중복 제안");
+
+    expect(() => acceptEditRequest({ id: req2.id })).toThrow(/이미 처리된/);
   });
 });

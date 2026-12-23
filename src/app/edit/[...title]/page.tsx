@@ -68,8 +68,11 @@ export default async function EditDocumentPage({ params, searchParams }: PagePro
         <div className="wiki-banner wiki-banner-error">
           <span>
             이 문서는 현재 <strong>편집 보호(잠금)</strong> 상태입니다.
-            {activeDoc.lock_reason ? ` (사유: ${activeDoc.lock_reason})` : ""} 문서 페이지에서 잠금을 해제한 뒤 저장할 수 있습니다.
+            {activeDoc.lock_reason ? ` (사유: ${activeDoc.lock_reason})` : ""} 직접 저장할 수 없으며, 편집 요청을 통해 변경을 제안할 수 있습니다.
           </span>
+          <Link href={wikiHref(title, "/edit-request")} className="btn btn-sm">
+            편집 요청 작성
+          </Link>
         </div>
       )}
 

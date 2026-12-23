@@ -190,6 +190,9 @@ export function WikiDocumentView({
               {doc.lock_reason ? ` — ${doc.lock_reason}` : ""}
             </span>
           </span>
+          <Link href={wikiHref(title, "/edit-request")} className="btn btn-sm">
+            편집 요청 작성
+          </Link>
         </div>
       )}
 

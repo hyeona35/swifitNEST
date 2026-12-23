@@ -8,6 +8,7 @@ import {
   FilePlus2,
   FileStack,
   FileText,
+  GitPullRequest,
   MessageSquare,
   Moon,
   Search,
@@ -165,6 +166,14 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
         group: "빠른 이동",
         icon: <MessageSquare size={15} />,
         onSelect: () => go("/recent-discuss"),
+      },
+      {
+        id: "cmd-edit-requests",
+        label: "편집 요청",
+        sublabel: "잠금 문서 수정 제안 검토 및 승인·반려",
+        group: "빠른 이동",
+        icon: <GitPullRequest size={15} />,
+        onSelect: () => go("/edit-requests"),
       },
       {
         id: "cmd-all",
